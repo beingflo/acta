@@ -11,4 +11,4 @@ npm install
 set --
 [[ -n "${ACTA_UI_HOST:-}" ]] && set -- "$@" --host "$ACTA_UI_HOST"
 [[ -n "${ACTA_UI_PORT:-}" ]] && set -- "$@" --port "$ACTA_UI_PORT"
-exec npm run dev "$@"
+exec npm run dev -- "$@"
