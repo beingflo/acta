@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+#MISE description="Create (if needed) and start the smolvm machine, then install tools and dependencies in it"
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+# shellcheck source=mise-tasks/lib/env.sh
+source mise-tasks/lib/env.sh
+
+name="${SMOLVM_MACHINE_NAME:-acta}"
+# 1Password reference for the key Pi uses. The variable name must match the
+# credential binding in the Smolfile and what your Pi model config reads.
+deepseek_ref="${ACTA_PI_KEY_REF:-"op://Personal/Deepseek API Key/key"}"
+openrouter_ref="${ACTA_OPENROUTER_KEY_REF:-"op://Personal/OpenRouter API Key/key"}"
+sessions="${XDG_STATE_HOME:-$HOME/.local/state}/smolvm/$name/pi-sessions"
+
+command -v smolvm >/dev/null || die "smolvm is not installed (brew install smol-machines/tap/smolvm)"
+
+in_vm() { smolvm machine exec --name "$name" -w /workspace -- "$@"; }
+
+if in_vm true >/dev/null 2>&1; then
+    note "machine '$name' is already running"
+else
+    # The credential binding takes its value from this shell when the machine starts.
+    if [[ -z "${DEEPSEEK_API_KEY:-}" ]]; then
+        if command -v op >/dev/null && key="$(op read "$deepseek_ref" 2>/dev/null)"; then
+            export DEEPSEEK_API_KEY="$key"
+        else
+            note "no key from 1Password ($deepseek_ref): Deepseek requests will fail until one is set"
+        fi
+    fi
+
+    if [[ -z "${OPENROUTER_API_KEY:-}" ]]; then
+        if command -v op >/dev/null && key="$(op read "$openrouter_ref" 2>/dev/null)"; then
+            export OPENROUTER_API_KEY="$key"
+        elif key="$(jq -r '.openrouter.key // empty' "$HOME/.pi/agent/auth.json" 2>/dev/null)" && [[ -n "$key" ]]; then
+            export OPENROUTER_API_KEY="$key"
+        else
+            note "no OpenRouter key from 1Password ($openrouter_ref) or ~/.pi/agent/auth.json"
+        fi
+    fi
+
+    # The mount points have to exist before the machine binds its own disk there.
+    mkdir -p ui/node_modules service/target .pi/npm /private/tmp/acta-shots
+
+    created=0
+    if ! smolvm machine start --name "$name" 2>/dev/null; then
+        note "creating machine '$name' from the Smolfile (the first start installs packages)"
+        smolvm machine create --name "$name" -s Smolfile
+        smolvm machine start --name "$name"
+        created=1
+    fi
+
+    if [[ "$created" == 1 ]]; then
+        # Volumes can arrive seeded from the Mac's directories; a new machine
+        # gets empty ones, so nothing here is built from macOS artifacts. The
+        # paths are mount points, so only their contents can go.
+        in_vm sh -c 'for d in ui/node_modules service/target .pi/npm; do find "$d" -mindepth 1 -delete; done'
+        # Pi's model setup. Skipped when the file holds a key itself: the point
+        # of the credential binding is that the key never enters the machine.
+        models="$HOME/.pi/agent/models.json"
+        if [[ -f "$models" ]]; then
+            if grep -qE '"apiKey"[[:space:]]*:[[:space:]]*"(sk-|[A-Za-z0-9_-]{32,})' "$models"; then
+                note "not copying $models: it seems to contain a key"
+            else
+                smolvm machine cp "$models" "$name:/root/.pi/agent/models.json"
+            fi
+        fi
+        # Sessions saved by the last `vm:destroy`.
+        if [[ -d "$sessions" ]]; then
+            note "restoring Pi sessions"
+            # --no-mac-metadata: macOS tar otherwise writes com.apple.* xattrs as
+            # pax headers, which GNU tar in the machine can only warn about.
+            tar --no-mac-metadata -C "$(dirname "$sessions")" -cf - pi-sessions |
+                smolvm machine exec --name "$name" -i -- \
+                    sh -c 'mkdir -p /root/.pi/agent && tar -C /root/.pi/agent -xf - && rm -rf /root/.pi/agent/sessions && mv /root/.pi/agent/pi-sessions /root/.pi/agent/sessions'
+        fi
+    fi
+fi
+
+note "installing the toolchain from mise.toml"
+in_vm mise install --yes
+if ! in_vm test -d ui/node_modules/.bin; then
+    note "installing ui dependencies"
+    in_vm sh -c 'cd ui && npm ci'
+fi
+
+note "ready: 'm dev' serves http://127.0.0.1:5174, 'm shell' opens a shell, 'm pi' runs Pi"

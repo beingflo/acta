@@ -32,13 +32,13 @@ where = "ServiceName = 'marending' AND SpanName = 'http-request'"
 
 source_rows = con.sql(
     f"SELECT count(DISTINCT SpanId) FROM '{TRACES}' WHERE {where}"
-).fetchone()[0]
+).fetchall()[0][0]
 source_error_spans = con.sql(f"""
     SELECT count(DISTINCT SpanId) FROM '{TRACES}'
     WHERE {where}
       AND (list_contains("Events.Name", 'error')
            OR list_contains("Events.Name", 'Failed to read file'))
-""").fetchone()[0]
+""").fetchall()[0][0]
 
 out_file = OUT / f"{src}.parquet"
 
@@ -89,7 +89,7 @@ con.execute(f"""
 
 rows, first, last, non_null_data, non_null_ts = con.sql(
     f"SELECT count(*), min(timestamp), max(timestamp), count(data), count(timestamp) FROM '{out_file}'"
-).fetchone()
+).fetchall()[0]
 assert rows == source_rows, f"wrote {rows} rows, expected {source_rows} distinct spans"
 assert non_null_data == source_rows, f"{rows - non_null_data} null data values"
 assert non_null_ts == source_rows, f"{rows - non_null_ts} null timestamps"
@@ -100,12 +100,12 @@ bad = con.sql(f"""
     WHERE variant_typeof(data) NOT LIKE 'OBJECT%'
        OR variant_typeof(data.uri) <> 'VARCHAR'
        OR variant_typeof(data.method) <> 'VARCHAR'
-""").fetchone()[0]
+""").fetchall()[0][0]
 assert bad == 0, f"{bad} rows have an unexpected data shape"
 
 with_errors = con.sql(
     f"SELECT count(*) FROM '{out_file}' WHERE variant_typeof(data.errors) LIKE 'ARRAY%'"
-).fetchone()[0]
+).fetchall()[0][0]
 assert with_errors == source_error_spans, f"{with_errors} rows with errors, expected {source_error_spans}"
 
 print(f"{src}: {rows} rows, {first} .. {last}  ({with_errors} with errors)")

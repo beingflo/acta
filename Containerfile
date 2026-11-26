@@ -1,32 +1,22 @@
 # --- frontend ---------------------------------------------------------------
-FROM node:23-bookworm AS ui-builder
+FROM node:26-bookworm AS ui-builder
 WORKDIR /usr/src/acta/ui
 
 COPY ui/package.json ui/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm \
-    --mount=type=cache,target=/usr/src/acta/ui/node_modules \
-    npm ci
+RUN npm ci
 
 COPY ./ui/ ./
-RUN --mount=type=cache,target=/usr/src/acta/ui/node_modules \
-    npm run build
+RUN npm run build
 
 # --- backend ----------------------------------------------------------------
 # `duckdb` is built from its bundled amalgamation with g++ (no cmake/python).
-# The first build compiles it and is slow; afterwards the target cache keeps
-# dependency rebuilds to the `acta` crate itself.
+# The first build compiles it and is slow; afterwards the dependency layer holds
+# the compiled crates, so a source-only change rebuilds only `acta`.
 #
-# `sharing=locked` on the two cargo caches is load-bearing, not decoration. A
-# cache mount's id defaults to its target path, so every Rust project on this
-# machine (acta, marending.dev, mariotto, go, reflective) shares this one
-# registry cache — and cargo's cross-process lock is `$CARGO_HOME/.package-cache`,
-# which is *outside* the mounted subdirectory and therefore private to each
-# container. Two builds overlapping could unpack the same crate into the same
-# `registry/src/<crate>` at once, leaving a crate half-written with its
-# `.cargo-ok` marker in place — a manifest that cannot be parsed, or worse, a
-# build from missing files. `sharing=locked` makes the second build wait at the
-# mount instead (buildah#3820), which is what the `target/` cache gets for free
-# from the `.cargo-lock` inside it.
+# No `--mount=type=cache`: the registry and `target/` live in the priming layer
+# below, which the next RUN inherits. A layer is fixed once built, while a cache
+# mount is writable by every build step and outlives the build, so a killed or
+# overlapping build can leave a truncated crate behind.
 FROM rust:bookworm AS builder
 WORKDIR /usr/src/acta/service
 
@@ -34,12 +24,9 @@ COPY service/Cargo.toml service/Cargo.lock ./
 # Target-scoped rustflags: see `.cargo/config.toml` for why the Linux link needs
 # `--undefined=duckdb_register_static_extensions`.
 COPY .cargo /usr/src/acta/.cargo
-# Prime the dependency cache with a throwaway binary, so a source-only change
+# Prime the dependency layer with a throwaway binary, so a source-only change
 # does not invalidate the dependency layer.
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/usr/src/acta/service/target \
-    mkdir -p src && echo 'fn main() {}' > src/main.rs \
+RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
     && cargo build --release \
     && rm -rf src
 
@@ -49,10 +36,7 @@ COPY service/src ./src
 # the package as fresh, skips the rebuild, and /tmp/acta stays the throwaway
 # binary from that layer — a container that exits 0 before logging anything.
 # The size check fails the build loudly if that ever happens again.
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/usr/src/acta/service/target \
-    find src -exec touch {} + \
+RUN find src -exec touch {} + \
     && cargo build --release \
     && cp target/release/acta /tmp/acta \
     && test "$(stat -c %s /tmp/acta)" -gt 1000000

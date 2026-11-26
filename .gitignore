@@ -4,6 +4,9 @@ dist/
 node_modules/
 __pycache__/
 
+# Pi's project-local npm packages
+.pi/npm/
+
 # Data
 *.parquet
 

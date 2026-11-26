@@ -2,5 +2,13 @@
 #MISE description="Run the frontend dev server (Vite proxies /api and /tiles to the service)"
 set -euo pipefail
 
-cd ui
-exec npm run dev
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/ui"
+# A fresh machine starts with an empty node_modules; once it is up to date this
+# is a no-op of a second or two.
+npm install
+# The machine publishes Vite's port, so it must listen on all interfaces. The
+# host only sets these two when the dev server runs there.
+set --
+[[ -n "${ACTA_UI_HOST:-}" ]] && set -- "$@" --host "$ACTA_UI_HOST"
+[[ -n "${ACTA_UI_PORT:-}" ]] && set -- "$@" --port "$ACTA_UI_PORT"
+exec npm run dev "$@"

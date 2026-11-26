@@ -4,6 +4,9 @@
 .jj
 .DS_Store
 
+# Pi's project settings and its machine-local npm packages
+.pi/
+
 # Data and migration inputs/outputs
 data/
 data.parquet

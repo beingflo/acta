@@ -1,5 +1,20 @@
 # AGENTS.md
 
+## Where work runs
+
+Development runs in the local smolvm machine: `mise run vm:up`, then `m <task>`.
+`smolvm machine exec` is a local VM, not a remote host. The Mac keeps the editor, jj/git and the
+deploy; `mise run deploy*`, `stats:install`, `restore` and `map:*` stay on the Mac and, where they
+use ssh, still need the explicit instruction below.
+
+The machine mounts the repo read-write and `.git`/`.jj` read-only. `data/` and `tiles/` are shared
+with the Mac; do not run a Mac-side service against the same `data/` while the machine is up.
+
+## Local servers: the user's, not the agent's
+
+The user runs `m dev` on 5174 (Vite) and 8080 (service). Never start, restart or kill it, and never
+bind those ports. For a scratch service, use another port and `ACTA_DATA_DIR=/tmp/acta-agent`.
+
 ## Version control: read-only
 
 This repository is version-controlled with **Jujutsu (`jj`)**, colocated with Git.

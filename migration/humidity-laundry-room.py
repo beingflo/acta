@@ -27,7 +27,7 @@ where = f"""
     AND SpanAttributes['bucket'] = '{src}'
 """
 
-source_rows = con.sql(f"SELECT count(*) FROM '{TRACES}' WHERE {where}").fetchone()[0]
+source_rows = con.sql(f"SELECT count(*) FROM '{TRACES}' WHERE {where}").fetchall()[0][0]
 
 out_file = OUT / f"{src}.parquet"
 
@@ -44,7 +44,7 @@ con.execute(f"""
 
 rows, first, last, non_null_data = con.sql(
     f"SELECT count(*), min(timestamp), max(timestamp), count(data) FROM '{out_file}'"
-).fetchone()
+).fetchall()[0]
 assert rows == source_rows, f"wrote {rows} rows, expected {source_rows}"
 assert non_null_data == source_rows, f"{rows - non_null_data} null data values"
 

@@ -166,7 +166,7 @@ def main() -> None:
     total, newest_us, null_ts = con.sql(
         f"SELECT count(*), max(epoch_us(timestamp)), count(*) FILTER (WHERE timestamp IS NULL) "
         f"FROM {sql_path(source)}"
-    ).fetchone()
+    ).fetchall()[0]
     assert total > 0, f"no rows in {source}"
     assert null_ts == 0, f"{null_ts} rows have a NULL timestamp"
 
@@ -300,7 +300,7 @@ def main() -> None:
                    lag(timestamp) OVER (PARTITION BY filename, source ORDER BY file_row_number) AS prev
             FROM read_parquet([{files}], file_row_number=true, filename=true)
         ) WHERE prev IS NOT NULL AND timestamp < prev
-    """).fetchone()[0]
+    """).fetchall()[0][0]
     assert out_of_order == 0, f"{out_of_order} rows are out of order within a source"
 
     # row groups hold a single source, so `source = ...` prunes them. A few
@@ -309,7 +309,7 @@ def main() -> None:
         SELECT count(*) FILTER (WHERE stats_min <> stats_max), count(*)
         FROM parquet_metadata([{files}])
         WHERE path_in_schema = 'source'
-    """).fetchone()
+    """).fetchall()[0]
 
     print(
         f"\n{len(expected_rows)} files, {total:,} rows, "

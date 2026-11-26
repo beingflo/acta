@@ -8,8 +8,6 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
-# The split needs duckdb, which is installed in the local venv.
-python="$root/migration/.venv/bin/python"
-[[ -x "$python" ]] || python=python3
-
-exec "$python" "$root/migration/split_tiers.py" "$@"
+# The split imports duckdb, a Python package. `uv` (from mise.toml) runs it in
+# a cached, isolated environment, so the repo needs no venv or requirements file.
+exec uv run --no-project --with duckdb==2.0.1 python "$root/migration/split_tiers.py" "$@"

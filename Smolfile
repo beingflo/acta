@@ -1,0 +1,70 @@
+# The machine `m` runs in (see mise.toml). Agents, builds and dev servers
+# execute here; the Mac keeps the editor, jj and the deploy.
+#
+#   mise run vm:up        create if needed, start, install tools and dependencies
+#   mise run vm:down      stop it; the disk and Pi's sessions are kept
+#   mise run vm:destroy   save Pi's sessions to the Mac, then delete it
+#   mise run vm:recreate  destroy, then up
+#
+# Read when the machine is created: after editing, `mise run vm:recreate`.
+
+image = "debian:bookworm-slim"
+cpus = 4
+memory = 6144
+
+workdir = "/workspace"
+
+volumes = [
+  ".:/workspace",
+  "./.git:/workspace/.git:ro",
+  "./.jj:/workspace/.jj:ro",
+  "/private/tmp/acta-shots:/shots:ro",
+  # Dependency stores on the machine's own disk, so no Linux build lands on the Mac.
+  "/workspace/ui/node_modules",
+  "/workspace/service/target",
+  "/workspace/.pi/npm",
+]
+
+# Vite is on 5174, not Vite's default 5173: the varia machine already publishes
+# that one. The service keeps its own 8080.
+ports = ["5174:5174", "8080:8080"]
+
+env = [
+  "PATH=/root/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  "MISE_TRUSTED_CONFIG_PATHS=/workspace",
+  "PI_IMAGE_TOOLS_RECENT_DIRS=/shots",
+  # Both servers bind all interfaces: smolvm publishes guest ports from the
+  # non-loopback interface, and Vite's proxy still reaches the service on
+  # 127.0.0.1:8080 inside the machine.
+  "ACTA_ADDR=0.0.0.0:8080",
+  "ACTA_DATA_DIR=/workspace/data",
+  "ACTA_UI_DIR=/workspace/ui/dist",
+  "ACTA_TILES_DIR=/workspace/tiles",
+  "ACTA_UI_HOST=0.0.0.0",
+  "ACTA_UI_PORT=5174",
+]
+
+init = [
+  # libfontconfig1-dev/libfreetype6-dev are for plotters' font-kit build (the
+  # runtime image only needs the libraries); fontconfig + DejaVu are what
+  # /api/dashboard.png draws with. libxml2 is hurl's one missing runtime
+  # library on slim.
+  "apt-get update -qq && apt-get install -yqq --no-install-recommends build-essential pkg-config libfontconfig1-dev libfreetype6-dev fontconfig fonts-dejavu-core libxml2 ca-certificates curl git unzip xz-utils zstd ripgrep fish >/dev/null",
+  "git config --system --add safe.directory '*'",
+  "curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise sh",
+  "mise use --global pi@latest",
+  "mkdir -p /root/.pi/agent",
+]
+
+[network]
+block_private = true
+
+[[network.credentials]]
+name = "deepseek"
+environment_variable = "DEEPSEEK_API_KEY"
+allowed_hosts = ["api.deepseek.com"]
+
+[[network.credentials]]
+name = "openrouter"
+environment_variable = "OPENROUTER_API_KEY"
+allowed_hosts = ["openrouter.ai"]

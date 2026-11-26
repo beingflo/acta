@@ -66,10 +66,10 @@ con.execute(f"""
 """)
 
 # --- verification -----------------------------------------------------------
-expected = con.sql(f"SELECT count(*) FROM read_parquet({SOURCES_SQL})").fetchone()[0]
+expected = con.sql(f"SELECT count(*) FROM read_parquet({SOURCES_SQL})").fetchall()[0][0]
 rows, first, last = con.sql(
     f"SELECT count(*), min(timestamp), max(timestamp) FROM '{FINAL}'"
-).fetchone()
+).fetchall()[0]
 assert rows == expected, f"wrote {rows} rows, expected {expected}"
 
 # timestamps are ordered within every source
@@ -78,7 +78,7 @@ out_of_order = con.sql(f"""
         SELECT timestamp, lag(timestamp) OVER (PARTITION BY source ORDER BY file_row_number) AS prev
         FROM read_parquet('{FINAL}', file_row_number=true)
     ) WHERE prev IS NOT NULL AND timestamp < prev
-""").fetchone()[0]
+""").fetchall()[0][0]
 assert out_of_order == 0, f"{out_of_order} rows are out of order within a source"
 
 # row groups hold a single source, so `source = ...` prunes them. A few boundary
@@ -87,7 +87,7 @@ mixed, total_rgs = con.sql(f"""
     SELECT count(*) FILTER (WHERE stats_min <> stats_max), count(*)
     FROM parquet_metadata('{FINAL}')
     WHERE path_in_schema = 'source'
-""").fetchone()
+""").fetchall()[0]
 
 print(f"\n{FINAL.name}: {rows:,} rows, {first:%Y-%m-%d} .. {last:%Y-%m-%d}, "
       f"{FINAL.stat().st_size / 1e6:.0f} MB, {total_rgs} row groups ({mixed} mixed-source)")
