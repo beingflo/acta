@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Run the service dev server on 127.0.0.1:8080"
+#MISE description="Run the service dev server (0.0.0.0:8080 in the VM, 127.0.0.1:8080 on the Mac)"
 set -euo pipefail
 
+# The bind address comes from the Smolfile's ACTA_ADDR in the VM; on the Mac the
+# service falls back to its 127.0.0.1:8080 default.
 # Release on purpose: the app is query-heavy, and an unoptimised build is
 # several times slower, which would misreport query performance.
 exec cargo run --release --manifest-path service/Cargo.toml
