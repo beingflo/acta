@@ -9,7 +9,7 @@
 # Read when the machine is created: after editing, `mise run vm:recreate`.
 
 image = "debian:bookworm-slim"
-cpus = 4
+cpus = 8
 memory = 6144
 
 workdir = "/workspace"

@@ -6,6 +6,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 # shellcheck source=/dev/null
 source "$root/mise-tasks/lib/env.sh"
+# shellcheck source=/dev/null
+source "$root/mise-tasks/lib/buildvm.sh"
 load_deploy_env
 
 host="${ACTA_HOST:-eos}"
@@ -28,9 +30,6 @@ require_secret() {
     ssh "$host" "podman secret exists $1" >/dev/null 2>&1 \
         || die "podman secret $1 is missing; run: mise run deploy:secrets"
 }
-
-command -v podman >/dev/null || die "podman not found"
-podman info >/dev/null 2>&1 || die "podman machine is not running"
 
 require_secret acta-auth-ui-user
 require_secret acta-auth-ui-password
@@ -69,11 +68,16 @@ fi
 [[ "$alert_token" == on ]] ||
     echo "WARN: podman secret notify-alert-token is not installed: threshold alerts stay off (run 'mise run deploy:secrets' in the notify checkout)" >&2
 
+buildvm_up
+trap buildvm_stop EXIT
+
 note "building ${image}"
-podman build -t "$image" .
+build_image "$image"
 
 note "shipping ${image} to ${host}"
-podman save "$image" | zstd -q -T0 | ssh "$host" 'zstd -q -d | podman load'
+in_buildvm_stream podman save "$image" | zstd -q -T0 | ssh "$host" 'zstd -q -d | podman load'
+# Keep one tag so the layers stay cached, without a tag piling up per deploy.
+in_buildvm sh -c "podman tag '$image' localhost/acta:previous && podman rmi '$image'" >/dev/null
 ssh "$host" "podman tag ${image} localhost/acta:current"
 
 # Backup is on exactly when a bucket is configured.

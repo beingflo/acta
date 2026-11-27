@@ -346,11 +346,12 @@ Uploads run in their own task and never block ingestion or compaction; a failed 
 ## Deployment
 
 The service runs from a container on the server (Podman with Quadlet) and is fronted by Caddy at
-`acta.marending.dev`. `mise run deploy` builds the image locally, ships it over ssh and restarts the unit.
-`mise run deploy:build` does the build alone, without shipping or restarting. `Containerfile`,
-`.containerignore` and `acta.container` hold the details. The build links DuckDB's prebuilt shared library
-(the crate's `download-lib`), so there is no C++ compile; the priming layer keeps the Rust dependencies and a
-source-only change rebuilds only `acta`.
+`acta.marending.dev`. `mise run deploy` builds the image in the `acta-build` smolvm machine (the repo
+mounted read-only, no keys), streams it out and restarts the unit; the SSH part stays on the Mac.
+`mise run deploy:build` does the build alone, and `mise run deploy:reset` deletes the build machine and
+its cache. `Containerfile`, `.containerignore` and `acta.container` hold the details. The build links
+DuckDB's prebuilt shared library (the crate's `download-lib`), so there is no C++ compile; the priming
+layer keeps the Rust dependencies and a source-only change rebuilds only `acta`.
 
 The build uses no cache mounts: the registry, `target/` and npm's `node_modules` live in their layers. A layer
 is fixed once built, while a cache mount is writable by every build step and outlives the build, so a killed

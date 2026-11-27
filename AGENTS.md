@@ -4,8 +4,9 @@
 
 Development runs in the local smolvm machine: `mise run vm:up`, then `m <task>`.
 `smolvm machine exec` is a local VM, not a remote host. The Mac keeps the editor, jj/git and the
-deploy; `mise run deploy*`, `stats:install`, `restore` and `map:*` stay on the Mac and, where they
-use ssh, still need the explicit instruction below.
+deploy; `mise run deploy*` is orchestrated from the Mac but the image builds in the local
+`acta-build` smolvm, and the ssh part stays on the Mac. `stats:install`, `restore` and `map:*` stay
+on the Mac and, where they use ssh, still need the explicit instruction below.
 
 The machine mounts the repo read-write and `.git`/`.jj` read-only. `data/` and `tiles/` are shared
 with the Mac; do not run a Mac-side service against the same `data/` while the machine is up.
