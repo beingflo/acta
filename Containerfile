@@ -9,9 +9,9 @@ COPY ./ui/ ./
 RUN npm run build
 
 # --- backend ----------------------------------------------------------------
-# `duckdb` is built from its bundled amalgamation with g++ (no cmake/python).
-# The first build compiles it and is slow; afterwards the dependency layer holds
-# the compiled crates, so a source-only change rebuilds only `acta`.
+# `duckdb` links against the prebuilt shared library that the crate's
+# `download-lib` feature fetches, so the dependency layer holds the Rust crates
+# but no DuckDB compile. The library is copied to the runtime stage below.
 #
 # No `--mount=type=cache`: the registry and `target/` live in the priming layer
 # below, which the next RUN inherits. A layer is fixed once built, while a cache
@@ -21,14 +21,14 @@ FROM rust:bookworm AS builder
 WORKDIR /usr/src/acta/service
 
 COPY service/Cargo.toml service/Cargo.lock ./
-# Target-scoped rustflags: see `.cargo/config.toml` for why the Linux link needs
-# `--undefined=duckdb_register_static_extensions`.
-COPY .cargo /usr/src/acta/.cargo
 # Prime the dependency layer with a throwaway binary, so a source-only change
 # does not invalidate the dependency layer.
 RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
     && cargo build --release \
     && rm -rf src
+# The build script downloads the library into target/duckdb-download and links
+# against it; the runtime stage needs the same file.
+RUN cp "$(find target/duckdb-download -name libduckdb.so -print -quit)" /tmp/libduckdb.so
 
 COPY service/src ./src
 # The `touch` is load-bearing. COPY keeps the build context's mtimes, which are
@@ -52,6 +52,7 @@ RUN apt-get update \
 
 WORKDIR /usr/src/app
 COPY --from=builder /tmp/acta /usr/local/bin/acta
+COPY --from=builder /tmp/libduckdb.so /usr/local/lib/libduckdb.so
 COPY --from=ui-builder /usr/src/acta/ui/dist ./ui/dist
 RUN mkdir -p tiles
 
@@ -59,6 +60,7 @@ ENV ACTA_ADDR=0.0.0.0:8080 \
     ACTA_DATA_DIR=/data \
     ACTA_UI_DIR=/usr/src/app/ui/dist \
     ACTA_TILES_DIR=/usr/src/app/tiles \
+    LD_LIBRARY_PATH=/usr/local/lib \
     HOME=/tmp
 
 # Numeric on purpose: no `/etc/passwd` entry is needed for a process that only

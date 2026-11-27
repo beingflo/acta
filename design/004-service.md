@@ -346,21 +346,15 @@ Uploads run in their own task and never block ingestion or compaction; a failed 
 ## Deployment
 
 The service runs from a container on the server (Podman with Quadlet) and is fronted by Caddy at
-`acta.marending.dev`. `mise run deploy` builds the image locally, so the expensive bundled-DuckDB compile stays
-cached, ships it over ssh and restarts the unit. `mise run deploy:build` does the build alone, without shipping or
-restarting. `Containerfile`, `.containerignore` and `acta.container` hold the details. The first bundled-DuckDB
-compile wants roughly 8 CPUs and 12 GiB in the podman machine; afterwards the cargo target and npm caches reduce an
-ordinary change to a few seconds.
+`acta.marending.dev`. `mise run deploy` builds the image locally, ships it over ssh and restarts the unit.
+`mise run deploy:build` does the build alone, without shipping or restarting. `Containerfile`,
+`.containerignore` and `acta.container` hold the details. The build links DuckDB's prebuilt shared library
+(the crate's `download-lib`), so there is no C++ compile; the priming layer keeps the Rust dependencies and a
+source-only change rebuilds only `acta`.
 
-Those cache mounts are mounted `sharing=locked` for the cargo registry and git trees, and that is load-bearing. A
-cache mount's id defaults to its target path, so every Rust project on this machine (marending.dev, mariotto, go,
-reflective too) shares this one registry cache — which is fine, except that cargo's cross-process lock is
-`$CARGO_HOME/.package-cache`, *outside* the mounted subdirectory and therefore private to each container. Two builds
-running at once could unpack the same crate into the same `registry/src/<crate>` and leave it half-written with its
-`.cargo-ok` marker in place, which fails much later as an unparsable manifest — or builds from missing files.
-`sharing=locked` makes the second build wait at the mount instead; the `target/` cache needs nothing because its
-`.cargo-lock` is inside it. Stopping the podman machine or killing a build mid-extraction does the same damage by
-itself, and `rm -rf` of `registry/src` inside a throwaway build is the repair.
+The build uses no cache mounts: the registry, `target/` and npm's `node_modules` live in their layers. A layer
+is fixed once built, while a cache mount is writable by every build step and outlives the build, so a killed
+or overlapping build can leave a truncated crate behind.
 
 State lives in two places, neither of which a deploy touches:
 
@@ -506,11 +500,11 @@ With `ACTA_BACKUP` off, none of the S3 variables or the recipient are read and n
 There is nothing else to set: the checks themselves — reading, thresholds, windows, levels — are constants in
 `service/src/alerts.rs`, so a change to any of them is a redeploy.
 
-DuckDB 2.0 ships time zone, calendar and collation support as the `icu` extension instead of in the core, and the bundled
-build does not include it. The service therefore never sets a session time zone — `SET TimeZone` would make DuckDB try
-to autoload `icu`, which fails — and all time handling stays in UTC. For the same reason, the writer builds its
-timestamp column with `CAST(make_timestamp(ts_us) AS TIMESTAMPTZ)`; `make_timestamptz` is icu-gated and made every flush
-fail. Anything that needs a named zone, `current_setting('TimeZone')` or `epoch(<timestamptz>)` is unavailable.
+DuckDB 2.0 ships time zone, calendar and collation support as the `icu` extension instead of in the core. The service
+never sets a session time zone and keeps all time handling in UTC, so it does not depend on that extension being
+present. For the same reason, the writer builds its timestamp column with `CAST(make_timestamp(ts_us) AS TIMESTAMPTZ)`;
+`make_timestamptz` is icu-gated and made every flush fail. Anything that needs a named zone,
+`current_setting('TimeZone')` or `epoch(<timestamptz>)` stays out of the queries.
 
 ## Testing
 

@@ -48,8 +48,8 @@ Mac and ships the image over ssh.
 - `DEEPSEEK_API_KEY` and `OPENROUTER_API_KEY` never enter the machine: `vm:up`
   reads them from 1Password, and the `Smolfile` bindings release them only to
   their own API host.
-- The first service build (`m dev` or `mise run service:dev`) compiles DuckDB and
-  takes a while; later builds reuse `service/target` in the machine.
+- The first service build (`m dev` or `mise run service:dev`) downloads DuckDB's
+  prebuilt shared library; later builds reuse `service/target` in the machine.
 
 ## Editing
 

@@ -43,8 +43,8 @@ sources in its first group. All data is retained.
 
 ### Operation
 
-Acta is a single binary consisting of the Rust backend that serves the API as well as the bundled frontend.
-The install artifact is a container that runs on the server using Podman and Quadlet.
+Acta is a Rust service that serves the API and the bundled frontend; the container also carries DuckDB's prebuilt
+shared library. The install artifact is a container that runs on the server using Podman and Quadlet.
 
 The Parquet tree lives in a named podman volume mounted at `/data`; the PMTiles archives are a read-only bind mount.
 Caddy terminates TLS and proxies `acta.marending.dev` to the container's loopback port. The service backs the data up

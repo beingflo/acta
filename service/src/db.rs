@@ -198,9 +198,9 @@ fn connect(options: &DbOptions) -> Result<Connection, String> {
     // afterwards is external access switched off and the configuration locked.
     // `allowed_directories` keeps reads of `data_dir` working.
     //
-    // Do not `SET TimeZone` here: DuckDB 2.0 moved time zones into the `icu`
-    // extension, which the bundled build does not contain, so setting it fails
-    // with an autoload error before anything else runs.
+    // Keep all time handling in UTC and never `SET TimeZone`: DuckDB 2.0 moved
+    // time zones into the `icu` extension, and the service does not depend on
+    // that extension being present.
     let dir = options.data_dir.display().to_string().replace('\'', "''");
     let glob = options.glob_pattern().replace('\'', "''");
     // Spilling must not land in the working directory: the container runs as an

@@ -8,7 +8,11 @@ age = { version = "0.12", default-features = false }
 axum = "0.8.9"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-duckdb = { version = "1.20000.0", features = ["bundled", "parquet", "json"] }
+# The crate's default `download-lib` fetches DuckDB 2.0's official shared
+# library and links it dynamically instead of compiling the amalgamation. The
+# prebuilt library already contains parquet and json, so neither feature is set:
+# both would force `bundled` in the crate's feature graph.
+duckdb = { version = "1.20000.0" }
 futures = "0.3"
 # The epaper panel's picture; `image` is also what plotters' PNG backend uses.
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -296,7 +296,7 @@ PMTiles archive always reaches the service directly.
 ### work
 
 The office day, from a geofence around the office: two scalars saying when the office was reached, then presence over the
-selected range. The fence is a box of degrees in `ui/src/lib/query.ts` — the bundled DuckDB has no `spatial`
+selected range. The fence is a box of degrees in `ui/src/lib/query.ts` — the DuckDB build has no `spatial`
 extension, so being inside is two `BETWEEN`s on the coordinates the location query already extracts. It is a constant
 in the frontend rather than a secret: the app shell is public, so a coordinate in the bundle is published either way,
 and the place is not a credential.
@@ -321,7 +321,7 @@ boundaries: a walk-in at 08:13 fills the 08:15 cell, never the one it began in, 
 hour later than the chart above but never earlier. A day is only filled between its own first and last fix: the state holds forward
 between fixes, but before the first and after the last one the phone was merely silent, and claiming a night at the
 office from that silence is how the first version filled whole days. The day boundaries are built in the browser
-because DuckDB's bundled build has no timezone database, so local midnight and DST are the platform's business. The
+because DuckDB's time zone support is an extension the service does not rely on, so local midnight and DST are the platform's business. The
 location dashboard's map is where the box gets checked against the ground truth; this one does not need a second one.
 
 The presence chart is a step, not a percentage, and it is drawn through the fixes themselves rather than through
