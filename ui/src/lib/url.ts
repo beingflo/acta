@@ -18,7 +18,7 @@ export function dashboardPath(id: string): string {
 }
 
 /** Land on `/home` rather than a bare `/`, which would otherwise produce
- *  ugly URLs like `/?range=1d`. */
+ *  ugly URLs like `/?range=6h`. */
 export function canonicalizePath(): void {
   const { pathname, search } = window.location
   if (pathname === '/' || pathname === '') {
@@ -66,7 +66,7 @@ export function readRange(): { preset: Preset; custom: Range | null } {
     if (SHORTHANDS.includes(preset)) return { preset, custom: null }
   }
 
-  return { preset: '1d', custom: null }
+  return { preset: '6h', custom: null }
 }
 
 /** Load the range from the current URL into the shared range state. */

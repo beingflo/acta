@@ -22,7 +22,7 @@ export const PRESETS: { id: Exclude<Preset, 'custom'>; label: string }[] = [
   { id: '1h', label: '1h' },
 ]
 
-const [preset, setPresetSignal] = createSignal<Preset>('1d')
+const [preset, setPresetSignal] = createSignal<Preset>('6h')
 const [customRange, setCustomRangeSignal] = createSignal<Range | null>(null)
 const [earliest, setEarliest] = createSignal<Date | null>(null)
 const [latest, setLatest] = createSignal<Date | null>(null)
@@ -111,7 +111,7 @@ export function range(now = new Date()): Range {
 
   if (current === 'custom') {
     const custom = customRange()
-    if (!custom) return { from: shift(now, '1d'), to: now }
+    if (!custom) return { from: shift(now, '6h'), to: now }
     return { ...custom, to: custom.liveEnd ? now : custom.to }
   }
   if (current === 'all') {

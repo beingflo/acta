@@ -22,10 +22,17 @@ WORKDIR /usr/src/acta/service
 
 COPY service/Cargo.toml service/Cargo.lock ./
 # Prime the dependency layer with a throwaway binary, so a source-only change
-# does not invalidate the dependency layer.
-RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
+# does not invalidate the dependency layer. Cargo 1.100's own
+# `cargo::unused_dependencies` lint would flag every direct dependency here; allow
+# it in a temporary copy of the manifest, then restore the real one so the real
+# build still reports a genuinely unused dependency.
+RUN cp Cargo.toml Cargo.toml.prime \
+    && printf '\n[lints.cargo]\nunused_dependencies = "allow"\n' >> Cargo.toml \
+    && mkdir -p src \
+    && printf 'fn main() {}\n' > src/main.rs \
     && cargo build --release \
-    && rm -rf src
+    && rm -rf src \
+    && mv Cargo.toml.prime Cargo.toml
 # The build script downloads the library into target/duckdb-download and links
 # against it; the runtime stage needs the same file.
 RUN cp "$(find target/duckdb-download -name libduckdb.so -print -quit)" /tmp/libduckdb.so

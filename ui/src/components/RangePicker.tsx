@@ -53,7 +53,7 @@ export default function RangePicker() {
         <button
           classList={{ active: isCustom() }}
           onClick={() => {
-            if (isCustom()) setPreset('1d')
+            if (isCustom()) setPreset('6h')
             else setCustomRange(range())
           }}
         >

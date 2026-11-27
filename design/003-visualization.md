@@ -385,7 +385,7 @@ that resolved value, so it advances with the clock while the panel is open. Any 
 `Ctrl+H` or `←` step the window back by its own length and `Ctrl+L` or `→` step it forward: with 30d selected,
 `Ctrl+H` gives `[now - 60d, now - 30d]`. A stepped window is no longer a preset, so it becomes a custom range.
 
-All chart tiles that have a time axis update to reflect the selected timerange. By default the 1d option is selected.
+All chart tiles that have a time axis update to reflect the selected timerange. By default the 6h option is selected.
 The frontend resolves the selection to concrete timestamps and embeds them into every tile query.
 
 The selected dashboard and range are reflected in the URL: the dashboard as a path (`/home`, `/acta`, `/eos`,
