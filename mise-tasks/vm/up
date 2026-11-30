@@ -43,6 +43,7 @@ else
     # The mount points have to exist before the machine binds its own disk there.
     mkdir -p ui/node_modules service/target .pi/npm /private/tmp/acta-shots
 
+    export SMOLVM_PUBLISH_ADDR="${SMOLVM_PUBLISH_ADDR:-$(ipconfig getifaddr en0)}"
     created=0
     if ! smolvm machine start --name "$name" 2>/dev/null; then
         note "creating machine '$name' from the Smolfile (the first start installs packages)"
