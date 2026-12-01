@@ -373,13 +373,20 @@ hangs — which is how the S3 backup first failed. Hence a pinned public IPv4 re
 namespace's addresses and routes are a snapshot taken when podman creates it, so a LAN address is reachable only
 while that snapshot still matches the host. A public one needs nothing but a default route.
 
-**The rootless namespace snapshot is the trap behind any external access.** podman builds it once, with pasta
-copying the host's addresses and routes at creation time, and never re-syncs. If the uplink appears after the first
-container starts — a boot where the USB Ethernet adapter is not enumerated, or a stale lease — the namespace ends up
-with no default route, aardvark cannot reach any upstream, and every lookup in the network fails with
-`Network is unreachable` while the host itself resolves fine. Recovering means recreating the namespace (stop every
-rootless container on a bridge network; it is rebuilt on the next start) with the uplink up, so the deploy's health
-check and a `podman unshare --rootless-netns ip -4 route` are worth reading first when the backup suddenly stops.
+**The rootless namespace is built once, from whatever the host had at that moment, and never re-synced.** pasta copies
+the addresses and routes of the interface carrying the first default route, and podman creates the namespace when the
+first container on a bridge network starts — so an uplink that is absent then is absent for the life of the boot. On
+this server the USB-C Ethernet adapter is not enumerated until it is replugged, while WireGuard comes up regardless:
+a boot-time start copies `wg0`, leaving no IPv4 default route and an IPv6 default into a peer that no longer exists.
+Every container on `acta-net` is then cut off, and the shape of that is a *connect timeout* rather than a resolution
+error — IPv4 fails unreachable, IPv6 disappears into the tunnel, while the host itself reaches the bucket fine.
+Quadlet's ordering does not save this: a user unit cannot wait for `network-online.target`, which is why podman ships
+`podman-user-wait-network-online.service` at all, and that unit only checks that the target is active — long before the
+replug. `mise run deploy` therefore extends it (`acta-uplink.conf`) to wait, without a timeout, for an IPv4 default
+route, so the containers start when the adapter appears instead of building a namespace without it. A namespace that
+was already built wrong has to be recreated: stop every rootless container on a bridge network (the marending.dev
+exporter shares this one) and start them again. When external access from a container stops while the host is fine,
+read `podman unshare --rootless-netns ip -br addr` and `... ip -4 route` first.
 
 **The container runs unprivileged and can gain nothing.** The image declares `USER 1000:1000` and the unit adds
 `UserNS=keep-id:uid=1000,gid=1000`, so container uid 1000 *is* the deploying host user: on disk nothing changes owner,

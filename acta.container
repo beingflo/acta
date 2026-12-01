@@ -1,7 +1,10 @@
 [Unit]
 Description=acta data collection service
-Wants=network-online.target
-After=network-online.target
+# No network-online.target here: this is a rootless Quadlet, and a user unit
+# cannot order against a system target, so naming it would do nothing. Quadlet
+# already puts every container after podman-user-wait-network-online.service,
+# which `mise run deploy` extends to wait for a real default route (acta-uplink.conf)
+# because the stock unit is satisfied before this host's USB Ethernet exists.
 
 [Container]
 Image=localhost/acta:__TAG__

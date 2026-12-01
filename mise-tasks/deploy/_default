@@ -156,6 +156,16 @@ sed "${sed_args[@]}" acta.container \
 note "installing acta-net.network"
 ssh "$host" 'mkdir -p "$HOME/.config/containers/systemd" && cat > "$HOME/.config/containers/systemd/acta-net.network"' < acta-net.network
 
+# Quadlet orders every rootless container after podman's wait-online unit, and
+# the stock one waits only for network-online.target — reached on this host
+# before the USB Ethernet adapter is replugged, which leaves the rootless
+# namespace built without a default route and podman never re-syncs it. The
+# drop-in waits for a real route instead; see design/004-service.md.
+note "installing the uplink wait for podman-user-wait-network-online"
+ssh "$host" 'mkdir -p "$HOME/.config/systemd/user/podman-user-wait-network-online.service.d" \
+    && cat > "$HOME/.config/systemd/user/podman-user-wait-network-online.service.d/acta-uplink.conf"' \
+    < acta-uplink.conf
+
 # Drop the env file written by older deploys; it is no longer referenced.
 ssh "$host" 'rm -f "$HOME/.config/acta/acta.env"; rmdir "$HOME/.config/acta" 2>/dev/null || true'
 
