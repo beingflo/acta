@@ -51,6 +51,7 @@ BRIGHTNESS = "brightness-barometer-living-room"
 LOCATION = "location_florian"
 MARENDING = "marending"
 STATS = "eos-stats"
+VARIA = "varia"
 
 USER_AGENTS = [
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
@@ -366,6 +367,56 @@ class WideEvents:
         )[0]
 
 
+class VariaAccountStats:
+    """Periodic per-account usage snapshots from the varia sync service.
+
+    The top-level `ops` and `bytes` are the sums over `per_account`; every
+    snapshot reports running totals rather than the change since the last one.
+    """
+
+    ACCOUNTS = [
+        ("cef6bf", 2337, 1_144_329),
+        ("cf14b6", 2337, 1_144_329),
+        ("92ff44", 1282, 567_971),
+        ("b6ee85", 2337, 1_144_329),
+        ("ef33ba", 2337, 1_144_329),
+    ]
+
+    def __init__(self, rng: random.Random):
+        self.rng = rng
+        self.accounts = {
+            name: {"ops": ops, "bytes": size} for name, ops, size in self.ACCOUNTS
+        }
+
+    def tick(self) -> list[dict]:
+        r = self.rng
+        per_account = []
+        for name, state in self.accounts.items():
+            added = r.randint(5, 120)
+            state["ops"] += added
+            state["bytes"] += added * r.randint(470, 510)
+            per_account.append(
+                {
+                    "account": name,
+                    "bytes": state["bytes"],
+                    "ops": state["ops"],
+                }
+            )
+        return [
+            {
+                "source": VARIA,
+                "timestamp": iso(utc_now(r.choice([0.0, 0.0, -r.uniform(0.1, 1.5)]))),
+                "data": {
+                    "accounts": len(per_account),
+                    "bytes": sum(entry["bytes"] for entry in per_account),
+                    "kind": "account_stats",
+                    "ops": sum(entry["ops"] for entry in per_account),
+                    "per_account": per_account,
+                },
+            }
+        ]
+
+
 class EosStats:
     """Host gauges in the shape stats/collect.py posts them, one sample per 10 s.
 
@@ -616,6 +667,7 @@ def build_load_bodies(rng: random.Random, batch: int, count: int) -> list[tuple[
         Location(rng, 30.0),
         WideEvents(rng),
         EosStats(rng),
+        VariaAccountStats(rng),
     ]
     bodies = []
     for _ in range(count):
@@ -961,6 +1013,7 @@ def build_sources(rng: random.Random, scale: float) -> list[tuple[str, float, ob
         (LOCATION, location_interval, Location(rng, location_interval)),
         (MARENDING, 20.0 * scale, WideEvents(rng)),
         (STATS, 10.0 * scale, EosStats(rng)),
+        (VARIA, 20.0 * scale, VariaAccountStats(rng)),
     ]
 
 

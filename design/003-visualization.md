@@ -18,11 +18,11 @@ every other source's row groups and each row group's Variant payload stays homog
 
 The UI is light-mode only and deliberately minimal: white cards with hairline borders, text-only controls, centered
 tile titles, and one thin line per series with a faint wash of the same hue under the curve. Lines are dark — a light
-tint vanishes against the white card at one pixel — and the palette is short and fixed: green for the data, and a
-darker green for a second series, so a tile with two sensors (the room temperature from each of them) can tell its
-lines apart without a second hue making the pair read as two different quantities. Each series carries its own faint
-wash. The one chart whose series are categories rather than readings — the firehose bar chart, split by source — divides
-the same green into shades instead, one per source; the acta section below has the rule.
+tint vanishes against the white card at one pixel — and the palette is short and fixed: green for the data, a darker
+green for a second series, then blue and plum for the rare tile with more lines. Two readings of the same quantity
+therefore sit beside each other without a second hue making the pair read as two different measurements. Each series
+carries its own faint wash. The stacked bar charts whose series are categories — the firehose split by source and the
+varia chart split by account — divide the same green into shades instead; the acta section below has the rule.
 Hovering a tile and pressing `v` expands it to fill the viewport;
 `v`, `Escape` or the tile's × restores it. Chart tiles get the whole plot, the event tables the whole list, which
 simply pages in as many extra rows as the taller viewport shows.
@@ -247,6 +247,19 @@ rather than a close, so overshooting does not lose the event being read. `Escape
 above the tiles rather than inside one: a tile is its own stacking context, which would paint a fixed backdrop under its
 neighbours.
 
+### varia
+
+The varia sync service, read from its `account_stats` snapshots rather than its individual request
+rows. Above the chart a strip of scalars summarises the newest snapshot in the window: how many
+accounts it reports, the ops and stored bytes across them, and how long ago the service last
+reported a snapshot (taken over the whole dataset, like the other strips). The full-width chart
+draws new ops per bucket as a stacked bar, one slice per account named in the snapshot's
+`per_account` array, shaded along the same green ramp as the firehose chart. Snapshots carry
+cumulative counters, so each account's value is the difference from its previous snapshot, summed
+within the bucket; the first snapshot in the selected window is the baseline. The roster is read
+from the selected window rather than hardcoded, so a new account appears without a code change. The
+source's other events (individual sync requests, which carry no `kind`) are filtered out.
+
 ### location
 
 The location dashboard has two views, switched by a pair of plain text tabs under the header, and by `t`, which cycles
@@ -389,7 +402,7 @@ All chart tiles that have a time axis update to reflect the selected timerange. 
 The frontend resolves the selection to concrete timestamps and embeds them into every tile query.
 
 The selected dashboard and range are reflected in the URL: the dashboard as a path (`/home`, `/acta`, `/eos`,
-`/marending`, `/location`) and the range as a query parameter, using a shorthand for presets (`?range=30d`) or ISO
+`/marending`, `/varia`, `/location`) and the range as a query parameter, using a shorthand for presets (`?range=30d`) or ISO
 from/to for a custom range (`?from=2026-10-10T00:00:00.000Z&to=2026-10-11T00:00:00.000Z`). A custom range with a live
 end writes `from` alone: the missing `to` means "resolve it to now when read", so reopening the URL keeps following
 the clock. The URL is read on load and on back/forward. Dashboard switches and range changes each push a history entry,

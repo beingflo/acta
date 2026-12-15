@@ -5,6 +5,7 @@ import Alerts from './Alerts'
 import Eos from './Eos'
 import Home from './Home'
 import Marending from './Marending'
+import Varia from './Varia'
 import Work from './Work'
 
 // Lazy: pulls MapLibre (and its worker) into a separate chunk, loaded only when
@@ -26,6 +27,7 @@ export const DASHBOARDS: Dashboard[] = [
   { id: 'alerts', title: 'alerts', component: Alerts },
   { id: 'eos', title: 'eos', component: Eos },
   { id: 'marending', title: 'marending', component: Marending },
+  { id: 'varia', title: 'varia', component: Varia },
   { id: 'location', title: 'location', component: Location },
   { id: 'work', title: 'work', component: Work },
 ]

@@ -527,6 +527,129 @@ WHERE source = '${escape(source)}'
   AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
 }
 
+/** Scalars for the varia stats strip: the newest account snapshot in the
+selected window and the age of the newest snapshot anywhere. */
+export type VariaOverview = {
+  /** Account snapshots in the selected window. */
+  reports: number
+  /** Newest snapshot anywhere, in epoch seconds; null on an empty dataset. */
+  newest: number | null
+  /** Accounts in the newest snapshot inside the window. */
+  accounts: number | null
+  /** Total ops across those accounts. */
+  ops: number | null
+  /** Total bytes across those accounts. */
+  bytes: number | null
+}
+
+/** The varia sync service also logs individual requests; the dashboard reads
+ *  only its periodic `account_stats` snapshots. */
+const VARIA_KIND = `data.kind = 'account_stats'`
+
+/**
+ * The window's account snapshot rows, with `per_account` cast for unnesting.
+ *
+ * Kept as its own subquery so source, kind and time prune the scan before
+ * DuckDB evaluates the cross join with `unnest`: inlining that join into the
+ * events scan reads every row in the archive (about 4 s here) instead of the
+ * handful of varia snapshots (tens of milliseconds).
+ */
+function variaSnapshotRowsSql(source: string, from: Date, to: Date): string {
+  return `SELECT timestamp, CAST(data.per_account AS JSON[]) AS per
+  FROM events
+  WHERE source = '${escape(source)}'
+    AND ${VARIA_KIND}
+    AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+    AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
+}
+
+/** Totals for the varia stats strip. `newest` ignores the window, like the
+ *  other strips, so a stalled collector still reads as stale when the window
+ *  has been stepped back in time. */
+export function variaOverviewSql(source: string, from: Date, to: Date): string {
+  const latest = (expr: string) => `arg_max(${expr}, timestamp)`
+  return `SELECT to_json(struct_pack(
+           reports := count(*),
+           newest := (SELECT epoch(CAST(max(timestamp) AS TIMESTAMP)) FROM events
+                      WHERE source = '${escape(source)}'
+                        AND ${VARIA_KIND}),
+           accounts := ${latest('TRY_CAST(data.accounts AS BIGINT)')},
+           ops := ${latest('TRY_CAST(data.ops AS BIGINT)')},
+           bytes := ${latest('TRY_CAST(data.bytes AS BIGINT)')}
+         ))::VARCHAR
+FROM events
+WHERE source = '${escape(source)}'
+  AND ${VARIA_KIND}
+  AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+  AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
+}
+
+/**
+ * New ops per account per bucket, as `{ t, s0, s1, … }` columns in the order
+ * `accounts` names them.
+ *
+ * Every snapshot reports cumulative counters per account, so each row's value
+ * is the difference from that account's previous snapshot; the first snapshot
+ * in the window is the baseline and contributes nothing. `per_account` is
+ * Variant on disk, so it is cast to JSON before unnesting. Buckets with no new
+ * ops are left for the chart to fill with zero, and negative differences are
+ * dropped as counter resets rather than plotted as negative bars.
+ */
+export function variaNewOpsSql(options: {
+  source: string
+  accounts: string[]
+  bucket: string
+  from: Date
+  to: Date
+}): string {
+  const { source, accounts, bucket, from, to } = options
+  if (accounts.length === 0) return `SELECT '[]'::VARCHAR`
+  const sums = accounts
+    .map(
+      (account, i) =>
+        `coalesce(sum(delta) FILTER (WHERE account = '${escape(account)}' AND delta > 0), 0) AS s${i}`,
+    )
+    .join(',\n         ')
+  const fields = accounts.map((_, i) => `s${i} := s${i}`).join(', ')
+  return `WITH snapshots AS (
+  SELECT timestamp AS ts,
+         a->>'account' AS account,
+         TRY_CAST(a->>'ops' AS DOUBLE) AS ops
+  FROM (
+    ${variaSnapshotRowsSql(source, from, to)}
+  ) s, unnest(s.per) AS t(a)
+), deltas AS (
+  SELECT ts,
+         account,
+         ops - lag(ops) OVER (PARTITION BY account ORDER BY ts) AS delta
+  FROM snapshots
+)
+SELECT coalesce(
+         to_json(array_agg(struct_pack(t := epoch(b), ${fields}) ORDER BY b)),
+         '[]'::JSON
+       )::VARCHAR
+FROM (
+  SELECT time_bucket(INTERVAL '${bucket}', CAST(ts AS TIMESTAMP)) AS b,
+         ${sums}
+  FROM deltas
+  WHERE delta IS NOT NULL
+  GROUP BY 1
+)`
+}
+
+/** The accounts that appear in the window's account snapshots, alphabetically:
+ *  the roster the ops chart gives one stacked slice each. */
+export function variaAccountsSql(source: string, from: Date, to: Date): string {
+  return `SELECT coalesce(to_json(array_agg(a ORDER BY a)), '[]'::JSON)::VARCHAR
+FROM (
+  SELECT DISTINCT a->>'account' AS a
+  FROM (
+    ${variaSnapshotRowsSql(source, from, to)}
+  ) s, unnest(s.per) AS t(a)
+)
+WHERE a IS NOT NULL`
+}
+
 /**
  * One alert the service evaluates. Mirrors the `Check` consts in
  * `service/src/alerts.rs`: the dashboard exists to show what the checks see, so

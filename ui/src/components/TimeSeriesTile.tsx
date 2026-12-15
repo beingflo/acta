@@ -8,7 +8,7 @@ import ExpandButton from './ExpandButton'
 import { axisTickLabels, formatBucket, formatNumber, formatTimestamp, unitOf } from '../lib/format'
 import { clearReadings, claimReadingOrder, publishReadings } from '../lib/latest'
 import { BAR_FILL, fillFor, strokeFor } from '../lib/palette'
-import { bucketFor, METRIC_MIN_BUCKET_MS, timeSeriesSql, toAligned, type Series } from '../lib/query'
+import { bucketFor, type Bucket, METRIC_MIN_BUCKET_MS, timeSeriesSql, toAligned, type Series } from '../lib/query'
 import { fitRange, type YFit } from '../lib/scale'
 import { range, setCustomRange } from '../lib/range'
 import { autoRefresh } from '../lib/refresh'
@@ -148,9 +148,10 @@ export default function TimeSeriesTile(props: {
    * A whole query instead of the aggregate `series`, for a series no bucket
    * aggregate can express — the fixes themselves, say, where quantising would
    * move the steps. It must return the usual `[{ t, s0, … }]` JSON; `series` then
-   * only names the columns, its `expr` unused.
+   * only names the columns, its `expr` unused. The tile's chosen `bucket` is
+   * passed along for a query that has to bucket itself.
    */
-  query?: (from: Date, to: Date) => string
+  query?: (from: Date, to: Date, bucket: Bucket) => string
   /**
    * Extra `AND` clauses narrowing which rows are counted, escaped by the caller.
    * The Marending dashboard draws only the requests its table is filtered to, so
@@ -567,7 +568,7 @@ export default function TimeSeriesTile(props: {
     )
     if (props.bars) setBarMs(bucket.ms)
     const sql = props.query
-      ? props.query(from, to)
+      ? props.query(from, to, bucket)
       : timeSeriesSql({
           source: props.source,
           series: series(),
