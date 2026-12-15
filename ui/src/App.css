@@ -298,6 +298,13 @@ body.fullscreen-tile {
   min-width: 0;
 }
 
+/* A touch drag across the plot selects a range, while a vertical swipe still
+   scrolls the dashboard. uPlot binds only mouse events; the pointer handlers
+   live in TimeSeriesTile. */
+.tile-chart .u-over {
+  touch-action: pan-y;
+}
+
 /* Loading indicator: a single hairline arc, grey on grey. Built imperatively
    into the chart container (see TimeSeriesTile), so it sits above the canvas. */
 .chart-spinner {

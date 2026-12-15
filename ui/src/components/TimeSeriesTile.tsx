@@ -201,6 +201,8 @@ export default function TimeSeriesTile(props: {
   // The `chartKey` the plot was constructed from; see its own note.
   let builtFor: string | null = null
   let requestId = 0
+  // Cleanup for the touch/pen selection listeners bound to the current chart.
+  let unbindTouch: (() => void) | undefined
   const [width, setWidth] = createSignal(0)
   const [loading, setLoading] = createSignal(false)
   // The bar width in milliseconds, for the subtitle: a bar is a count over a
@@ -524,6 +526,88 @@ export default function TimeSeriesTile(props: {
   })
 
   /**
+   * Touch/pen dragging, on the plot area: uPlot itself only listens to mouse
+   * events, so a finger drag never starts its selection. Pointer events fed
+   * through the same `setCustomRange` as the mouse drag close that gap, while
+   * `touch-action: pan-y` leaves a vertical swipe to scroll the dashboard.
+   */
+  const bindTouchSelection = (plot: uPlot) => {
+    const over = plot.over
+    let active: { pointerId: number; startX: number } | null = null
+
+    const xAt = (event: PointerEvent) => {
+      const box = over.getBoundingClientRect()
+      return Math.min(Math.max(event.clientX - box.left, 0), box.width)
+    }
+
+    const clear = () =>
+      plot.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false)
+
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' || !event.isPrimary || event.button !== 0) return
+      active = { pointerId: event.pointerId, startX: xAt(event) }
+      over.setPointerCapture(event.pointerId)
+      // Keep the browser from synthesising a compatibility mouse drag over the
+      // same touch; touch-action handles the scroll direction.
+      event.preventDefault()
+    }
+
+    const onMove = (event: PointerEvent) => {
+      if (!active || event.pointerId !== active.pointerId) return
+      const x = xAt(event)
+      const width = Math.abs(x - active.startX)
+      if (width > 0) {
+        plot.setSelect(
+          {
+            left: Math.min(active.startX, x),
+            top: 0,
+            width,
+            height: over.clientHeight,
+          },
+          false,
+        )
+      } else {
+        clear()
+      }
+    }
+
+    const finish = (event: PointerEvent, commit: boolean) => {
+      if (!active || event.pointerId !== active.pointerId) return
+      const { startX } = active
+      active = null
+      const x = xAt(event)
+      const left = Math.min(startX, x)
+      const width = Math.abs(x - startX)
+      clear()
+      if (over.hasPointerCapture(event.pointerId)) over.releasePointerCapture(event.pointerId)
+      if (!commit || width < MIN_SELECTION_PX) return
+      const from = new Date(plot.posToVal(left, 'x') * 1000)
+      const to = new Date(plot.posToVal(left + width, 'x') * 1000)
+      if (to > from) setCustomRange({ from, to })
+    }
+
+    const onUp = (event: PointerEvent) => finish(event, true)
+    const onCancel = (event: PointerEvent) => finish(event, false)
+    const onLostCapture = (event: PointerEvent) => {
+      if (active && event.pointerId === active.pointerId) finish(event, false)
+    }
+
+    over.addEventListener('pointerdown', onDown, { passive: false })
+    over.addEventListener('pointermove', onMove)
+    over.addEventListener('pointerup', onUp)
+    over.addEventListener('pointercancel', onCancel)
+    over.addEventListener('lostpointercapture', onLostCapture)
+    return () => {
+      active = null
+      over.removeEventListener('pointerdown', onDown)
+      over.removeEventListener('pointermove', onMove)
+      over.removeEventListener('pointerup', onUp)
+      over.removeEventListener('pointercancel', onCancel)
+      over.removeEventListener('lostpointercapture', onLostCapture)
+    }
+  }
+
+  /**
    * Hand a finished drag to the shared range. `setSelect` runs on every move of
    * the drag, so the range is only committed once the selection has been still
    * for a moment; until then uPlot keeps drawing the selection rectangle.
@@ -646,6 +730,8 @@ export default function TimeSeriesTile(props: {
       observer.disconnect()
       window.removeEventListener('resize', onViewportResize)
       clearTimeout(selectTimer)
+      unbindTouch?.()
+      unbindTouch = undefined
       chart?.destroy()
       chart = undefined
       clearReadings(id)
@@ -666,6 +752,8 @@ export default function TimeSeriesTile(props: {
       // A different set of series, or different colours: throw the plot away and
       // build another. The tooltip and the spinner live beside uPlot's own nodes
       // rather than inside its data, so both go with it.
+      unbindTouch?.()
+      unbindTouch = undefined
       chart.destroy()
       chart = undefined
       spinner?.remove()
@@ -679,6 +767,7 @@ export default function TimeSeriesTile(props: {
       chart = new uPlot(options(chartWidth), [[], ...series().map(() => [])], container)
       buildTooltip(chart.over)
       spinner = buildSpinner(container)
+      unbindTouch = bindTouchSelection(chart)
     }
     void load()
   })

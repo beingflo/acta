@@ -364,7 +364,8 @@ so hovering one shows the same instant on all of them. Only x is shared — each
 that merely follow show the
 vertical line with their tooltip pinned to the top of the plot, and a horizontal line only on the tile being hovered.
 A maximized tile is the only chart on screen, so it is the only one that takes part in that sharing.
-Dragging horizontally selects a custom range; a short drag is ignored, so it still reads as a click.
+Dragging horizontally selects a custom range; a short drag is ignored, so it still reads as a click. On touch screens a horizontal drag across the plot
+does the same, while a vertical swipe still scrolls the dashboard.
 
 Charts are lines by default; a tile can ask for bars instead, which is what counts per bucket want. Bars get a flat fill
 and a zero-based y axis, since a bar reads its height from the axis. A bar tile names its bucket width in the title
