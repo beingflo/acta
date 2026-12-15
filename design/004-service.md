@@ -133,8 +133,8 @@ minute for the fast readings, ten for the laundry, thirty for the silence — an
 | Check | Reading | Every | Marks | Clears |
 | --- | --- | --- | --- | --- |
 | `eos_board_temp` | `eos-stats` `temp.board_c` | 1 min | mean over 1 h above 35 °C warns; mean over 5 min above 40 °C is critical | mean over 10 min at or below 35 °C |
-| `laundry_humidity` | `humidity-laundry-room` `humidity` | 10 min | mean over 5 min below 45 % warns | mean over 10 min at or above 45 % |
-| `living_co2` | `co2-sensor-living-room` `co2` | 1 min | mean over 5 min above 1200 ppm warns | mean over 10 min at or below 1200 ppm |
+| `laundry_humidity` | `humidity-laundry-room` `humidity` | 10 min | mean over 5 min below 40 % warns | mean over 10 min at or above 40 % |
+| `living_co2` | `co2-sensor-living-room` `co2` | 1 min | mean over 5 min above 1600 ppm warns | mean over 10 min at or below 1600 ppm |
 
 | Silence | Source | Every | Fires after | Clears on |
 | --- | --- | --- | --- | --- |
@@ -150,7 +150,7 @@ A check is one reading and the **marks** it can reach: a side (above or below), 
 has to sit on that side. There is no rule store, no alert manager and no persistence — a new alert is another constant
 in `CHECKS`, and changing a threshold is a redeploy, which is the whole configuration surface this needs. The board
 temperature is the same field the eos dashboard charts, the hottest sensor the firmware exposes; laundry humidity below
-45 % is the humidifier having run out or the room simply drying.
+40 % is the humidifier having run out or the room simply drying.
 
 A silence is a second shape, and deliberately not a mark. The mean-over-a-window checks are silent exactly when
 there is no data, which is the right answer for a reading and the wrong one for a collector — a source that stops

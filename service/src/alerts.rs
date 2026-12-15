@@ -156,7 +156,7 @@ const EOS_BOARD: Check = Check {
     every: Duration::from_secs(60),
 };
 
-/// The laundry room drying out: below 45 % means the humidifier is out of water
+/// The laundry room drying out: below 40 % means the humidifier is out of water
 /// or something has stopped, which is the case worth knowing about before the
 /// next load of washing goes in.
 const LAUNDRY_HUMIDITY: Check = Check {
@@ -168,7 +168,7 @@ const LAUNDRY_HUMIDITY: Check = Check {
     unit: "%",
     marks: &[Mark {
         level: Level::Warn,
-        threshold: 45.0,
+        threshold: 40.0,
         hold: Duration::from_secs(300),
         side: Side::Below,
     }],
@@ -191,7 +191,7 @@ const LIVING_CO2: Check = Check {
     unit: "ppm",
     marks: &[Mark {
         level: Level::Warn,
-        threshold: 1_200.0,
+        threshold: 1_600.0,
         hold: Duration::from_secs(300),
         side: Side::Above,
     }],
@@ -1248,7 +1248,7 @@ mod tests {
     #[test]
     fn a_below_check_fires_on_the_way_down_and_clears_on_the_way_up() {
         let check = &LAUNDRY_HUMIDITY;
-        let dry = judge(check, &sample(check, &[Some(43.2)], 44.0));
+        let dry = judge(check, &sample(check, &[Some(38.2)], 39.5));
         assert_eq!(dry.level, Some(Level::Warn));
         // The extreme is the lowest reading, not the highest.
         assert_eq!(dry.extreme, Some(41.5));
@@ -1256,10 +1256,10 @@ mod tests {
 
         // Above the threshold is no level at all, and the settle window reads at
         // or above it.
-        let damp = judge(check, &sample(check, &[Some(46.0)], 45.0));
+        let damp = judge(check, &sample(check, &[Some(41.0)], 40.0));
         assert_eq!(damp.level, None);
         assert!(damp.settled);
-        assert!(!judge(check, &sample(check, &[Some(46.0)], 44.9)).settled);
+        assert!(!judge(check, &sample(check, &[Some(41.0)], 39.9)).settled);
     }
 
     #[test]
@@ -1348,7 +1348,7 @@ mod tests {
         );
         assert!(sql.contains("source = 'humidity-laundry-room'"), "{sql}");
         assert!(sql.contains("data.humidity::DOUBLE"), "{sql}");
-        assert!(sql.contains("v < 45"), "{sql}");
+        assert!(sql.contains("v < 40"), "{sql}");
         assert_eq!(sql.matches("mean := avg").count(), 1, "{sql}");
     }
 
@@ -1380,18 +1380,18 @@ mod tests {
     #[test]
     fn a_below_mail_reads_the_other_way_round() {
         let check = &LAUNDRY_HUMIDITY;
-        let dry = judge(check, &sample(check, &[Some(43.2)], 44.0));
+        let dry = judge(check, &sample(check, &[Some(38.2)], 39.5));
         let fire = Outcome::Fire {
             mark: 0,
             since: Some(at(0)),
         };
         let (title, body) = mail(check, &fire, &dry).unwrap();
-        assert_eq!(title, "laundry room humidity below 45 %");
-        assert!(body.contains("laundry room humidity is below 45 %"), "{body}");
+        assert_eq!(title, "laundry room humidity below 40 %");
+        assert!(body.contains("laundry room humidity is below 40 %"), "{body}");
         assert!(body.contains("lowest in the last 10 min: 41.5 %"), "{body}");
-        assert!(body.contains("first below 45 % at: 2026-11-06 12:00Z"), "{body}");
+        assert!(body.contains("first below 40 % at: 2026-11-06 12:00Z"), "{body}");
         assert!(
-            body.contains("clears when the mean over 10 min is at or above 45 %"),
+            body.contains("clears when the mean over 10 min is at or above 40 %"),
             "{body}"
         );
     }
