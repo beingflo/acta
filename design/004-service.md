@@ -224,6 +224,8 @@ Outside on purpose: inside the container `/proc/stat` is the host's but unscoped
 own veth, other containers are invisible and the filesystem it sees is its volume. Sampling from the host gives one
 consistent view instead of a mix of scopes, keeps host access out of the service's blast radius, and lets the
 collector change without rebuilding the image. The service needs no knowledge of it beyond receiving a new source.
+The smart plug feeding the box posts its own readings — power draw, cumulative energy, plug temperature and relay
+state — as `eos-power`.
 
 ### Layout
 
@@ -518,7 +520,8 @@ present. For the same reason, the writer builds its timestamp column with `CAST(
 
 `mise run test` runs the hurl scenarios against a running service's read API (see `design/003-visualization.md`).
 `mise run test:ingest` (`tools/simulate_ingest.py`) keeps posting realistic data for every source until interrupted,
-including the `eos-stats` host gauges that `stats/collect.py` posts from the server, which exercises the whole write
+including the `eos-stats` host gauges that `stats/collect.py` posts from the server and the `eos-power` smart plug
+readings, which exercises the whole write
 path including tier compaction. It targets `ACTA_URL` (default the dev server on
 `127.0.0.1:8080`); set `ACTA_AUTH=user:pass` when the target has authentication enabled. `--fast` compresses the
 cadence and `--duration` bounds the run. `--load` switches to load-test

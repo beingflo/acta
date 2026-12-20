@@ -476,27 +476,43 @@ export type EosOverview = {
   containers: number | null
   containers_cpu_pct: number | null
   containers_mem_mb: number | null
+  /** Newest reading from the smart plug feeding the box. */
+  power_w: number | null
+  energy_wh: number | null
+  relay: boolean | null
 }
 
 /**
  * Totals for the eos stats strip: the window's CPU, memory, board temperature
- * and the newest sample's disk, battery and container figures, plus the age of
- * the newest sample.
+ * and the newest sample's disk, battery and container figures, plus the latest
+ * reading from the smart plug and the age of the newest sample.
  *
  * The gauges are averaged *and* peaked: an average says what the box did over
  * the window, the peak says how far it went — which is the question a server
  * gets asked after the fact. Containers only ride along on every sixth sample
  * (`stats/collect.py`), so their fields are read with `arg_max` rather than
- * restricted to the last row. `newest` ignores the window, like the other
- * strips, so freshness still tells the truth when the window is stepped back.
+ * restricted to the last row. The smart plug is its own source (`eos-power`),
+ * read in the same window by scalar subqueries. `newest` ignores the window,
+ * like the other strips, so freshness still tells the truth when the window
+ * has been stepped back.
  */
-export function eosOverviewSql(source: string, from: Date, to: Date): string {
+export function eosOverviewSql(
+  source: string,
+  powerSource: string,
+  from: Date,
+  to: Date,
+): string {
   // The last known value of a field: `arg_max` over the event time, so a field
   // that only some samples carry still resolves to its most recent reading.
   const latest = (expr: string) => `arg_max(${expr}, timestamp)`
   const avg = (path: string) => `avg(TRY_CAST(${path} AS DOUBLE))`
   const peak = (path: string) => `max(TRY_CAST(${path} AS DOUBLE))`
   const current = (path: string) => latest(`TRY_CAST(${path} AS DOUBLE)`)
+  const powerWindow = `source = '${escape(powerSource)}'
+      AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+      AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
+  const powerLatest = (expr: string) =>
+    `(SELECT ${latest(expr)} FROM events WHERE ${powerWindow})`
   return `SELECT to_json(struct_pack(
            samples := count(*),
            newest := (SELECT epoch(CAST(max(timestamp) AS TIMESTAMP)) FROM events
@@ -519,12 +535,55 @@ export function eosOverviewSql(source: string, from: Date, to: Date): string {
            battery_power_w := ${current('data.battery.power_w')},
            containers := ${latest('TRY_CAST(data.containers_total.count AS BIGINT)')},
            containers_cpu_pct := ${current('data.containers_total.cpu_pct')},
-           containers_mem_mb := ${current('data.containers_total.mem_mb')}
+           containers_mem_mb := ${current('data.containers_total.mem_mb')},
+           power_w := ${powerLatest('TRY_CAST(data.power AS DOUBLE)')},
+           energy_wh := ${powerLatest('TRY_CAST(data.energy_wh AS DOUBLE)')},
+           relay := ${powerLatest('TRY_CAST(data.relay AS BOOLEAN)')}
          ))::VARCHAR
 FROM events
 WHERE source = '${escape(source)}'
   AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
   AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
+}
+
+/**
+ * Energy used per bucket, in Wh, from the smart plug's cumulative `energy_wh`
+ * counter. The counter is monotonic, so a bucket's use is its last reading
+ * minus the previous bucket's last reading (the first bucket subtracts its own
+ * first sample). Using the previous bucket's end rather than this bucket's
+ * first sample keeps the interval between the two samples counted; the chart
+ * fills empty buckets with zero.
+ */
+export function eosEnergySql(options: {
+  source: string
+  bucket: string
+  from: Date
+  to: Date
+}): string {
+  const { source, bucket, from, to } = options
+  return `WITH buckets AS (
+  SELECT time_bucket(INTERVAL '${bucket}', CAST(timestamp AS TIMESTAMP)) AS b,
+         min(TRY_CAST(data.energy_wh AS DOUBLE)) AS first_wh,
+         max(TRY_CAST(data.energy_wh AS DOUBLE)) AS last_wh
+  FROM events
+  WHERE source = '${escape(source)}'
+    AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+    AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'
+  GROUP BY 1
+)
+SELECT coalesce(
+         to_json(array_agg(struct_pack(t := epoch(b), s0 := s0) ORDER BY b)),
+         '[]'::JSON
+       )::VARCHAR
+FROM (
+  SELECT b,
+         greatest(
+           coalesce(last_wh - lag(last_wh) OVER (ORDER BY b), last_wh - first_wh),
+           0
+         ) AS s0
+  FROM buckets
+  WHERE last_wh IS NOT NULL
+)`
 }
 
 /** Scalars for the varia stats strip: the newest account snapshot in the

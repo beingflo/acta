@@ -167,27 +167,29 @@ The server itself, sampled every 10 s by `stats/collect.py` — a systemd timer 
 `design/004-service.md` — into the `eos-stats` source: CPU usage and load, memory, disk space and disk throughput,
 I/O, memory and CPU pressure (PSI, the share of time a task had to wait rather than the share of time the box was
 busy), network rates, battery charge and temperature, and — once a minute, since they cost a process spawn or are
-state rather than traffic — `podman stats` per container and the NVMe drive's own temperature. Linux exposes no CPU
-temperature on this hardware: the firmware holds the core sensors, but the Devicetree
-wires up only the NAND, the battery hotspot, the charge regulator and the WiFi module, so the board temperature chart
-is the hottest of those, a board-level proxy, and the battery reading is the one true temperature of a component. The
-half-width tiles are laid out in pairs of the same subject, so the two pressure charts, the two container charts, the
-two disk-activity charts, the two network directions and the two temperature charts each sit side by side.
+state rather than traffic — `podman stats` per container and the NVMe drive's own temperature. The smart plug feeding
+the box posts its own readings — power draw, cumulative energy, plug temperature and relay state — into the
+`eos-power` source. Linux exposes no CPU temperature on this hardware: the firmware holds the core sensors, but the
+Devicetree wires up only the NAND, the battery hotspot, the charge regulator and the WiFi module, so the board
+temperature reading is the hottest of those, a board-level proxy, and the battery reading is the one true temperature
+of a component. The half-width tiles are laid out in pairs, so the two container charts, the two disk-activity charts and the two
+network directions sit side by side, and the temperature chart shares the last row with energy use.
 
-The charts show the gauges worth a line over time: CPU, memory, load, I/O and memory pressure, the filesystem behind
-`/`, disk throughput and disk latency, container CPU and memory, network in and out, battery charge and temperature.
-CPU pressure and the disk's saturation are collected but not charted: the first repeats the CPU chart, the second rides
-in the latency tooltip. Above them a strip of scalars: how long the box has been up, the age of its newest sample, and
-the window's CPU, memory and board temperature — each as the average with its peak beside it, since an average says
-what the box did and the peak says how far it went — then the disk, battery and container figures of the newest
-sample, which are state rather than traffic. A gauge that only some samples carry (containers and the drive's health,
-every sixth) reads its last known value instead of dropping out of the window, and the age of the newest sample is
-taken over the whole dataset, so a stopped collector stays visible when the window is stepped back. Every chart fits
-its axis inside the quantity's own bounds, so an idle hour shows its own shape while the percentages still never leave
-0-100.
-Everything the collector sends beyond those charts (per container, per mount) is in the "Latest sample" tile, which
-prints the newest row of the source flattened to `path · value` rows: a field a collector starts sending is readable
-without adding a tile for it.
+The charts always on screen are CPU, memory, temperature and energy use; the gauges that are only occasionally
+useful — load, the filesystem behind `/`, battery charge, disk throughput and latency, container CPU and memory,
+and network in and out — sit in an accordion closed by default. Its tiles are only mounted while it is open, so a
+collapsed accordion issues no queries for them. A bar chart of energy use sits beside the temperature chart: the
+smart plug's cumulative `energy_wh` counter is differenced per bucket at the same automatic bucket width the other
+bar charts use, so a day shows hourly bars and a month daily ones. Pressure and the disk's saturation are collected
+but not charted: CPU pressure repeats the CPU chart, memory and I/O pressure are left out, and the saturation rides
+in the latency tooltip. Above them a strip of scalars: how long the box has been up, the age
+of its newest sample, and the window's CPU, memory and board temperature — each as the average with its peak beside
+it, since an average says what the box did and the peak says how far it went — then the disk, battery, smart plug and
+container figures of the newest sample, which are state rather than traffic. A gauge that only some samples carry
+(containers and the drive's health, every sixth) reads its last known value instead of dropping out of the window, and
+the age of the newest sample is taken over the whole dataset, so a stopped collector stays visible when the window is
+stepped back. Every chart fits its axis inside the quantity's own bounds, so an idle hour shows its own shape while
+the percentages still never leave 0-100.
 
 ### marending
 

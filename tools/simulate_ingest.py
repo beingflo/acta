@@ -51,6 +51,7 @@ BRIGHTNESS = "brightness-barometer-living-room"
 LOCATION = "location_florian"
 MARENDING = "marending"
 STATS = "eos-stats"
+POWER = "eos-power"
 VARIA = "varia"
 
 USER_AGENTS = [
@@ -558,6 +559,55 @@ class EosStats:
         ]
 
 
+
+class EosPower:
+    """The smart plug feeding the eos box, one sample per 10 s.
+
+    The plug reports its instantaneous power draw, cumulative energy, its own
+    temperature and the relay state. The box idles at a few watts and the plug
+    warms towards a temperature that follows the draw.
+    """
+
+    def __init__(self, rng: random.Random):
+        self.rng = rng
+        self.power = rng.uniform(4, 14)
+        self.energy_wh = rng.uniform(5, 30)
+        self.plug_temp = rng.uniform(42, 50)
+        self.relay = True
+        self.last_at: datetime | None = None
+
+    def tick(self) -> list[dict]:
+        r = self.rng
+        now = utc_now()
+        step = (now - self.last_at).total_seconds() if self.last_at else 10.0
+        self.last_at = now
+        self.power = clamp(self.power + r.gauss(0, 0.25), 0.5, 25)
+        if self.relay:
+            self.energy_wh += self.power * step / 3600
+            target = 44 + 0.6 * self.power
+            self.plug_temp = clamp(
+                self.plug_temp + (target - self.plug_temp) * 0.05 + r.gauss(0, 0.15),
+                25,
+                75,
+            )
+        else:
+            self.plug_temp = clamp(self.plug_temp - 0.1 + r.gauss(0, 0.1), 25, 75)
+        return [
+            {
+                "source": POWER,
+                "timestamp": iso(
+                    now - timedelta(seconds=r.choice([0.0, 0.0, 0.0, r.uniform(0.2, 2)]))
+                ),
+                "data": {
+                    "energy_wh": round(self.energy_wh, 3),
+                    "plug_temp": round(self.plug_temp, 1),
+                    "power": round(self.power if self.relay else 0.0, 2),
+                    "relay": self.relay,
+                },
+            }
+        ]
+
+
 # --- transport ---------------------------------------------------------------
 
 
@@ -667,6 +717,7 @@ def build_load_bodies(rng: random.Random, batch: int, count: int) -> list[tuple[
         Location(rng, 30.0),
         WideEvents(rng),
         EosStats(rng),
+        EosPower(rng),
         VariaAccountStats(rng),
     ]
     bodies = []
@@ -1013,6 +1064,7 @@ def build_sources(rng: random.Random, scale: float) -> list[tuple[str, float, ob
         (LOCATION, location_interval, Location(rng, location_interval)),
         (MARENDING, 20.0 * scale, WideEvents(rng)),
         (STATS, 10.0 * scale, EosStats(rng)),
+        (POWER, 10.0 * scale, EosPower(rng)),
         (VARIA, 20.0 * scale, VariaAccountStats(rng)),
     ]
 

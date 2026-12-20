@@ -12,12 +12,12 @@ import StatsStrip, { type Stat } from './StatsStrip'
  * still reporting, and the host gauges at their worst in the window. CPU,
  * memory and board temperature show the window's average with its peak beside
  * it — an average says what the box did, the peak says how far it went. Disk,
- * battery and containers read the newest sample instead, since they are state
- * rather than traffic. The age of the newest sample is taken over the whole
- * dataset, so a collector that stopped is visible even when the window has been
- * stepped back in time.
+ * battery, containers and the smart plug read the newest sample instead, since
+ * they are state rather than traffic. The age of the newest sample is taken
+ * over the whole dataset, so a collector that stopped is visible even when the
+ * window has been stepped back in time.
  */
-export default function EosStats(props: { source: string }) {
+export default function EosStats(props: { source: string; powerSource: string }) {
   const [overview, setOverview] = createSignal<EosOverview | null>(null)
   let requestId = 0
 
@@ -25,7 +25,9 @@ export default function EosStats(props: { source: string }) {
     const request = ++requestId
     const { from, to } = range()
     try {
-      const next = await fetchData<EosOverview>(eosOverviewSql(props.source, from, to))
+      const next = await fetchData<EosOverview>(
+        eosOverviewSql(props.source, props.powerSource, from, to),
+      )
       if (request === requestId) setOverview(next)
     } catch (error) {
       if (request === requestId) console.warn('eos stats query failed', error)
@@ -73,6 +75,10 @@ export default function EosStats(props: { source: string }) {
         : `${formatNumber(sample.containers_cpu_pct)}% CPU`,
       containerMemory ? `${containerMemory.value} ${containerMemory.unit}` : null,
     ]
+    const powerDetail = [
+      sample?.relay == null ? null : `relay ${sample.relay ? 'on' : 'off'}`,
+      sample?.energy_wh == null ? null : `${formatNumber(sample.energy_wh)} Wh`,
+    ]
     const detail = (parts: Array<string | null>) =>
       parts.filter((part) => part !== null).join(' · ') || undefined
 
@@ -119,6 +125,12 @@ export default function EosStats(props: { source: string }) {
         value: sample?.charge_pct == null ? '—' : formatNumber(sample.charge_pct),
         unit: sample?.charge_pct == null ? undefined : '%',
         detail: detail(batteryDetail),
+      },
+      {
+        label: 'Power',
+        value: sample?.power_w == null ? '—' : formatNumber(sample.power_w),
+        unit: sample?.power_w == null ? undefined : 'W',
+        detail: detail(powerDetail),
       },
       {
         label: 'Containers',

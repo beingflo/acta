@@ -49,6 +49,9 @@ export const RATE: YFit = { floor: 0, pad: 0.2, span: 10 }
 /** A load average, which idles at a fraction of a runnable task. */
 export const LOAD: YFit = { floor: 0, pad: 0.2, span: 2 }
 
+/** Energy delivered in a bucket, in Wh: zero is real and idle draws are small. */
+export const ENERGY: YFit = { floor: 0, pad: 0.2, span: 1 }
+
 /**
  * Turn a fit into a uPlot y range function.
  *

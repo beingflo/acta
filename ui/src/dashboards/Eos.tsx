@@ -1,11 +1,15 @@
+import Accordion from '../components/Accordion'
 import EosStats from '../components/EosStats'
-import SnapshotTile from '../components/SnapshotTile'
 import TimeSeriesTile from '../components/TimeSeriesTile'
 import { formatNumber, mibParts } from '../lib/format'
-import { LOAD, PERCENT, RATE, SHARE, TEMPERATURE } from '../lib/scale'
+import { eosEnergySql } from '../lib/query'
+import { ENERGY, LOAD, PERCENT, RATE, SHARE, TEMPERATURE } from '../lib/scale'
 
 /** `stats/collect.py`, run by a systemd timer on the server. */
 const SOURCE = 'eos-stats'
+
+/** The smart plug feeding the box: power draw, energy and plug temperature. */
+const POWER = 'eos-power'
 
 /**
  * The disk the collector reports. It sends only the disks a filesystem is
@@ -16,6 +20,10 @@ const DISK = 'data.disk_io.nvme0n1'
 
 /** A gauge: one reading per sample, averaged over the bucket. */
 const gauge = (path: string) => `avg(${path}::DOUBLE)`
+
+/** A gauge read from one source when a tile draws more than one. */
+const gaugeIn = (source: string, path: string) =>
+  `avg(TRY_CAST(${path} AS DOUBLE)) FILTER (WHERE source = '${source}')`
 
 /** Memory in MiB as GB, the absolute behind the percentage: `3.7 GB of 16.4 GB`. */
 const memoryNote = (values: (number | null)[]) => {
@@ -41,27 +49,24 @@ const busyNote = (values: (number | null)[]) => {
 }
 
 /**
- * The server itself: CPU, memory, pressure, containers, disk, network, battery.
- * A strip of scalars above the tiles says how the box is doing right now —
- * uptime, freshness, and the window's CPU, memory and temperature with their
- * peaks. The tiles below are the gauges worth a line over time; everything else
- * the collector sends (per container, per mount) is in the last tile.
+ * The server itself: CPU, memory, containers, disk, network, battery and the
+ * smart plug feeding it. A strip of scalars above the tiles says how the box is
+ * doing right now — uptime, freshness, and the window's CPU, memory and
+ * temperature with their peaks, plus the plug's power.
  *
- * Pressure is the one pair of charts about waiting rather than working: PSI's
- * share of time a task was stalled on I/O or on reclaim. A compaction that
- * blocks readers moves those lines while the CPU chart stays flat, which is
- * exactly the case a busy-but-fast server and a slow one are told apart by.
- * They sit last, after the gauges that describe what the box was doing.
+ * CPU, memory, temperature and energy use are always on screen. The gauges
+ * that are only occasionally useful — load, disk, battery, containers and
+ * network — sit in an accordion closed by default; its tiles are not mounted
+ * while collapsed, so they issue no queries until opened.
  *
  * Every chart fits its own axis (`lib/scale.ts`): a quiet server zooms in
  * rather than lying flat at the bottom of a 0-100 scale. Half-width tiles come
- * in pairs of the same subject — the two container charts, the two network
- * directions, the two temperatures — and the pairs are laid out side by side.
+ * in pairs laid out side by side, with temperature beside energy use.
  */
 export default function Eos() {
   return (
     <div class="dashboard">
-      <EosStats source={SOURCE} />
+      <EosStats source={SOURCE} powerSource={POWER} />
       <TimeSeriesTile
         wide
         title="CPU"
@@ -71,6 +76,7 @@ export default function Eos() {
         series={[{ label: 'CPU', expr: gauge('data.cpu.usage_pct') }]}
       />
       <TimeSeriesTile
+        wide
         title="Memory"
         source={SOURCE}
         yLabel="Used [%]"
@@ -87,125 +93,117 @@ export default function Eos() {
         ]}
       />
       <TimeSeriesTile
-        title="Load average"
-        source={SOURCE}
-        yLabel="Load [1m]"
-        yFit={LOAD}
-        series={[{ label: 'Load', expr: gauge('data.cpu.load1') }]}
-      />
-      <TimeSeriesTile
-        title="Disk"
-        source={SOURCE}
-        yLabel="Root filesystem [%]"
-        yFit={PERCENT}
-        series={[
-          {
-            label: 'Disk',
-            expr: gauge('data.disk.used_pct'),
-            extras: [gauge('data.disk.used_gb')],
-            note: diskNote,
-          },
-        ]}
-      />
-      <TimeSeriesTile
-        title="Battery charge"
-        source={SOURCE}
-        yLabel="Charge [%]"
-        yFit={PERCENT}
-        series={[{ label: 'Charge', expr: gauge('data.battery.charge_pct') }]}
-      />
-      <TimeSeriesTile
-        title="Disk I/O"
-        source={SOURCE}
-        yLabel="Rate [kB/s]"
-        yFit={RATE}
-        series={[
-          { label: 'Read', expr: gauge(`${DISK}.read_kbps`) },
-          { label: 'Write', expr: gauge(`${DISK}.write_kbps`) },
-        ]}
-      />
-      <TimeSeriesTile
-        title="Disk latency"
-        source={SOURCE}
-        yLabel="Latency [ms]"
-        // The drive answers in fractions of a millisecond when it is idle, so
-        // half of one is the shortest axis worth drawing; under load it climbs
-        // into single digits and the axis follows.
-        yFit={{ floor: 0, pad: 0.2, span: 0.5 }}
-        series={[
-          {
-            label: 'Latency',
-            expr: gauge(`${DISK}.await_ms`),
-            // Saturation belongs in the tooltip rather than on the axis: a
-            // percentage against a millisecond scale would be a second quantity.
-            extras: [gauge(`${DISK}.busy_pct`)],
-            note: busyNote,
-          },
-        ]}
-      />
-      <TimeSeriesTile
-        title="Containers CPU"
-        source={SOURCE}
-        yLabel="Usage [%]"
-        yFit={SHARE}
-        series={[{ label: 'Containers', expr: gauge('data.containers_total.cpu_pct') }]}
-      />
-      <TimeSeriesTile
-        title="Containers memory"
-        source={SOURCE}
-        yLabel="Used [MB]"
-        yFit={{ floor: 0, pad: 0.2, span: 200 }}
-        series={[{ label: 'Containers', expr: gauge('data.containers_total.mem_mb') }]}
-      />
-      <TimeSeriesTile
-        title="Network in"
-        source={SOURCE}
-        yLabel="Rate [kB/s]"
-        yFit={RATE}
-        series={[{ label: 'In', expr: gauge('data.network.rx_kbps') }]}
-      />
-      <TimeSeriesTile
-        title="Network out"
-        source={SOURCE}
-        yLabel="Rate [kB/s]"
-        yFit={RATE}
-        series={[{ label: 'Out', expr: gauge('data.network.tx_kbps') }]}
-      />
-      <TimeSeriesTile
-        title="Board temperature"
-        source={SOURCE}
+        title="Temperature"
+        where={`\n    AND source IN ('${SOURCE}', '${POWER}')`}
         yLabel="Temperature [°C]"
         yFit={TEMPERATURE}
-        series={[{ label: 'Board', expr: gauge('data.temp.board_c') }]}
-      />
-      <TimeSeriesTile
-        title="Battery temperature"
-        source={SOURCE}
-        yLabel="Temperature [°C]"
-        yFit={TEMPERATURE}
-        series={[{ label: 'Temperature', expr: gauge('data.battery.temp_c') }]}
-      />
-      <TimeSeriesTile
-        title="I/O pressure"
-        source={SOURCE}
-        yLabel="Stalled [%]"
-        yFit={PERCENT}
         series={[
-          { label: 'Some', expr: gauge('data.pressure.io_some') },
-          { label: 'Full', expr: gauge('data.pressure.io_full') },
+          { label: 'Board', expr: gaugeIn(SOURCE, 'data.temp.board_c') },
+          { label: 'Battery', expr: gaugeIn(SOURCE, 'data.battery.temp_c') },
+          { label: 'Plug', expr: gaugeIn(POWER, 'data.plug_temp') },
         ]}
       />
       <TimeSeriesTile
-        title="Memory pressure"
-        source={SOURCE}
-        yLabel="Stalled [%]"
-        yFit={PERCENT}
-        series={[
-          { label: 'Some', expr: gauge('data.pressure.mem_some') },
-          { label: 'Full', expr: gauge('data.pressure.mem_full') },
-        ]}
+        bars
+        title="Energy use"
+        series={[{ label: 'Energy', expr: '' }]}
+        query={(from, to, bucket) =>
+          eosEnergySql({ source: POWER, bucket: bucket.sql, from, to })
+        }
+        yLabel="Energy [Wh]"
+        yFit={ENERGY}
       />
-      <SnapshotTile wide source={SOURCE} title="Latest sample" />
+      <Accordion title="More charts" note="9 charts">
+        {() => (
+          <>
+            <TimeSeriesTile
+              title="Load average"
+              source={SOURCE}
+              yLabel="Load [1m]"
+              yFit={LOAD}
+              series={[{ label: 'Load', expr: gauge('data.cpu.load1') }]}
+            />
+            <TimeSeriesTile
+              title="Disk"
+              source={SOURCE}
+              yLabel="Root filesystem [%]"
+              yFit={PERCENT}
+              series={[
+                {
+                  label: 'Disk',
+                  expr: gauge('data.disk.used_pct'),
+                  extras: [gauge('data.disk.used_gb')],
+                  note: diskNote,
+                },
+              ]}
+            />
+            <TimeSeriesTile
+              title="Battery charge"
+              source={SOURCE}
+              yLabel="Charge [%]"
+              yFit={PERCENT}
+              series={[{ label: 'Charge', expr: gauge('data.battery.charge_pct') }]}
+            />
+            <TimeSeriesTile
+              title="Disk I/O"
+              source={SOURCE}
+              yLabel="Rate [kB/s]"
+              yFit={RATE}
+              series={[
+                { label: 'Read', expr: gauge(`${DISK}.read_kbps`) },
+                { label: 'Write', expr: gauge(`${DISK}.write_kbps`) },
+              ]}
+            />
+            <TimeSeriesTile
+              title="Disk latency"
+              source={SOURCE}
+              yLabel="Latency [ms]"
+              // The drive answers in fractions of a millisecond when it is idle, so
+              // half of one is the shortest axis worth drawing; under load it climbs
+              // into single digits and the axis follows.
+              yFit={{ floor: 0, pad: 0.2, span: 0.5 }}
+              series={[
+                {
+                  label: 'Latency',
+                  expr: gauge(`${DISK}.await_ms`),
+                  // Saturation belongs in the tooltip rather than on the axis: a
+                  // percentage against a millisecond scale would be a second quantity.
+                  extras: [gauge(`${DISK}.busy_pct`)],
+                  note: busyNote,
+                },
+              ]}
+            />
+            <TimeSeriesTile
+              title="Containers CPU"
+              source={SOURCE}
+              yLabel="Usage [%]"
+              yFit={SHARE}
+              series={[{ label: 'Containers', expr: gauge('data.containers_total.cpu_pct') }]}
+            />
+            <TimeSeriesTile
+              title="Containers memory"
+              source={SOURCE}
+              yLabel="Used [MB]"
+              yFit={{ floor: 0, pad: 0.2, span: 200 }}
+              series={[{ label: 'Containers', expr: gauge('data.containers_total.mem_mb') }]}
+            />
+            <TimeSeriesTile
+              title="Network in"
+              source={SOURCE}
+              yLabel="Rate [kB/s]"
+              yFit={RATE}
+              series={[{ label: 'In', expr: gauge('data.network.rx_kbps') }]}
+            />
+            <TimeSeriesTile
+              title="Network out"
+              source={SOURCE}
+              yLabel="Rate [kB/s]"
+              yFit={RATE}
+              series={[{ label: 'Out', expr: gauge('data.network.tx_kbps') }]}
+            />
+          </>
+        )}
+      </Accordion>
     </div>
   )
 }
