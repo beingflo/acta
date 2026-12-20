@@ -9,9 +9,10 @@ import StatsStrip, { type Stat } from './StatsStrip'
 
 /**
  * Scalars above the varia chart: the newest account snapshot in the window —
- * how many accounts it covers, its total ops and stored bytes — and how long
- * ago the service last reported one. The age is taken over the whole dataset,
- * so a stopped reporter stays visible when the window is stepped back in time.
+ * how many accounts it covers, its total ops and stored bytes, the average
+ * daily increase in ops over the window, and bytes per op — and how long ago
+ * the service last reported one. The age is taken over the whole dataset, so a
+ * stopped reporter stays visible when the window is stepped back in time.
  */
 export default function VariaStats(props: { source: string }) {
   const [overview, setOverview] = createSignal<VariaOverview | null>(null)
@@ -52,6 +53,10 @@ export default function VariaStats(props: { source: string }) {
       current?.ops != null && accounts != null && accounts > 0
         ? formatCompact(current.ops / accounts)
         : null
+    const perOp =
+      current?.bytes != null && current?.ops != null && current.ops > 0
+        ? byteParts(current.bytes / current.ops)
+        : null
 
     return [
       {
@@ -65,10 +70,24 @@ export default function VariaStats(props: { source: string }) {
         detail: perAccount ? `${perAccount} per account` : undefined,
       },
       {
+        label: 'New ops / day',
+        value:
+          current?.new_ops_per_day == null
+            ? '—'
+            : formatCompact(current.new_ops_per_day),
+        detail: current?.new_ops_per_day == null ? undefined : 'avg over range',
+      },
+      {
         label: 'Stored bytes',
         value: size?.value ?? '—',
         unit: size?.unit,
         detail: size === null ? undefined : 'latest report',
+      },
+      {
+        label: 'Bytes / op',
+        value: perOp?.value ?? '—',
+        unit: perOp ? `${perOp.unit}/op` : undefined,
+        detail: perOp === null ? undefined : 'latest report',
       },
       {
         label: 'Newest report',

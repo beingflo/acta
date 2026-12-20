@@ -369,19 +369,14 @@ class WideEvents:
 
 
 class VariaAccountStats:
-    """Periodic per-account usage snapshots from the varia sync service.
+    """Daily per-account usage snapshots from the varia sync service.
 
-    The top-level `ops` and `bytes` are the sums over `per_account`; every
-    snapshot reports running totals rather than the change since the last one.
+    The service reports once a day; the top-level `ops` and `bytes` are the sums
+    over `per_account`, and every snapshot carries running totals rather than
+    the change since the last one.
     """
 
-    ACCOUNTS = [
-        ("cef6bf", 2337, 1_144_329),
-        ("cf14b6", 2337, 1_144_329),
-        ("92ff44", 1282, 567_971),
-        ("b6ee85", 2337, 1_144_329),
-        ("ef33ba", 2337, 1_144_329),
-    ]
+    ACCOUNTS = [("d67949", 900, 426_000)]
 
     def __init__(self, rng: random.Random):
         self.rng = rng
@@ -389,33 +384,46 @@ class VariaAccountStats:
             name: {"ops": ops, "bytes": size} for name, ops, size in self.ACCOUNTS
         }
 
-    def tick(self) -> list[dict]:
+    def _advance(self) -> None:
         r = self.rng
-        per_account = []
-        for name, state in self.accounts.items():
-            added = r.randint(5, 120)
+        for state in self.accounts.values():
+            added = r.randint(30, 90)
             state["ops"] += added
             state["bytes"] += added * r.randint(470, 510)
-            per_account.append(
-                {
-                    "account": name,
-                    "bytes": state["bytes"],
-                    "ops": state["ops"],
-                }
-            )
-        return [
-            {
-                "source": VARIA,
-                "timestamp": iso(utc_now(r.choice([0.0, 0.0, -r.uniform(0.1, 1.5)]))),
-                "data": {
-                    "accounts": len(per_account),
-                    "bytes": sum(entry["bytes"] for entry in per_account),
-                    "kind": "account_stats",
-                    "ops": sum(entry["ops"] for entry in per_account),
-                    "per_account": per_account,
-                },
-            }
+
+    def _snapshot(self, stamp: datetime) -> dict:
+        per_account = [
+            {"account": name, "bytes": state["bytes"], "ops": state["ops"]}
+            for name, state in self.accounts.items()
         ]
+        return {
+            "source": VARIA,
+            "timestamp": iso(stamp),
+            "data": {
+                "accounts": len(per_account),
+                "bytes": sum(entry["bytes"] for entry in per_account),
+                "kind": "account_stats",
+                "ops": sum(entry["ops"] for entry in per_account),
+                "per_account": per_account,
+            },
+        }
+
+    def backfill(self, days: int) -> list[dict]:
+        """One snapshot per day for the `days` before now, oldest first."""
+        if days <= 0:
+            return []
+        now = utc_now()
+        items = []
+        for offset in range(days, 0, -1):
+            self._advance()
+            stamp = now - timedelta(days=offset) - timedelta(seconds=self.rng.uniform(0, 60))
+            items.append(self._snapshot(stamp))
+        return items
+
+    def tick(self) -> list[dict]:
+        self._advance()
+        now = utc_now()
+        return [self._snapshot(now - timedelta(seconds=self.rng.uniform(0, 5)))]
 
 
 class EosStats:
@@ -1065,7 +1073,7 @@ def build_sources(rng: random.Random, scale: float) -> list[tuple[str, float, ob
         (MARENDING, 20.0 * scale, WideEvents(rng)),
         (STATS, 10.0 * scale, EosStats(rng)),
         (POWER, 10.0 * scale, EosPower(rng)),
-        (VARIA, 20.0 * scale, VariaAccountStats(rng)),
+        (VARIA, 86_400.0 * scale, VariaAccountStats(rng)),
     ]
 
 
@@ -1084,6 +1092,12 @@ def parse_args() -> argparse.Namespace:
         "--auth",
         default=os.environ.get("ACTA_AUTH", ""),
         help="HTTP basic auth as user:password (default: ACTA_AUTH)",
+    )
+    parser.add_argument(
+        "--varia-days",
+        type=int,
+        default=30,
+        help="days of daily varia history to backfill at startup (0 = none)",
     )
     parser.add_argument(
         "--load",
@@ -1131,6 +1145,13 @@ def run_realistic(args: argparse.Namespace) -> int:
 
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
 
+    sources = build_sources(rng, scale)
+    varia = next(producer for name, _, producer in sources if name == VARIA)
+    backfill = varia.backfill(args.varia_days)
+    if backfill:
+        send(endpoint, backfill, stats, VARIA)
+        print(f"[ingest] backfilled {len(backfill)} days of varia history", flush=True)
+
     threads = [
         threading.Thread(
             target=run_source,
@@ -1138,7 +1159,7 @@ def run_realistic(args: argparse.Namespace) -> int:
             name=name,
             daemon=True,
         )
-        for name, interval, producer in build_sources(rng, scale)
+        for name, interval, producer in sources
     ]
     for thread in threads:
         thread.start()

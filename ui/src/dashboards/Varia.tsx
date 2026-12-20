@@ -3,8 +3,7 @@ import { createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import TimeSeriesTile from '../components/TimeSeriesTile'
 import VariaStats from '../components/VariaStats'
 import { fetchData } from '../lib/api'
-import { sourceFills } from '../lib/palette'
-import { type Bucket, variaAccountsSql, variaNewOpsSql } from '../lib/query'
+import { type Bucket, variaAccountsSql, variaTotalOpsSql } from '../lib/query'
 import { range } from '../lib/range'
 import { autoRefresh } from '../lib/refresh'
 
@@ -12,9 +11,9 @@ import { autoRefresh } from '../lib/refresh'
 const SOURCE = 'varia'
 
 /**
- * Usage per account. A strip of scalars summarises the newest snapshot, then
- * one full-width chart draws new ops per bucket as a stack, one slice per
- * account. The accounts are read from the selected window rather than
+ * Cumulative usage per account. A strip of scalars summarises the newest
+ * snapshot, then one full-width line chart draws total ops per bucket, one line
+ * per account. The accounts are read from the selected window rather than
  * hardcoded, so the chart follows accounts that appear or disappear.
  */
 export default function Varia() {
@@ -51,7 +50,7 @@ export default function Varia() {
   }
 
   const query = (from: Date, to: Date, bucket: Bucket) =>
-    variaNewOpsSql({
+    variaTotalOpsSql({
       source: SOURCE,
       accounts: accounts() ?? [],
       bucket: bucket.sql,
@@ -64,15 +63,9 @@ export default function Varia() {
       <VariaStats source={SOURCE} />
       <TimeSeriesTile
         wide
-        bars
-        stacked
-        title="New ops per user"
+        title="Total ops per account"
         series={series()}
         query={query}
-        fills={sourceFills(
-          series().map((entry) => entry.label),
-          accounts() ?? [],
-        )}
         yLabel="Ops"
         height={420}
       />

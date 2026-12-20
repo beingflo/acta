@@ -253,14 +253,15 @@ neighbours.
 
 The varia sync service, read from its `account_stats` snapshots rather than its individual request
 rows. Above the chart a strip of scalars summarises the newest snapshot in the window: how many
-accounts it reports, the ops and stored bytes across them, and how long ago the service last
+accounts it reports, the ops and stored bytes across them, the average new ops per day over the
+selected window and bytes per op in the newest snapshot, and how long ago the service last
 reported a snapshot (taken over the whole dataset, like the other strips). The full-width chart
-draws new ops per bucket as a stacked bar, one slice per account named in the snapshot's
+draws cumulative total ops per bucket as a line per account named in the snapshot's
 `per_account` array, shaded along the same green ramp as the firehose chart. Snapshots carry
-cumulative counters, so each account's value is the difference from its previous snapshot, summed
-within the bucket; the first snapshot in the selected window is the baseline. The roster is read
-from the selected window rather than hardcoded, so a new account appears without a code change. The
-source's other events (individual sync requests, which carry no `kind`) are filtered out.
+running totals, so each bucket takes each account's latest snapshot in that bucket. The roster is
+read from the selected window rather than hardcoded, so a new account appears without a code
+change. The source's other events (individual sync requests, which carry no `kind`) are filtered
+out.
 
 ### location
 

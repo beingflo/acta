@@ -654,6 +654,8 @@ export type VariaOverview = {
   accounts: number | null
   /** Total ops across those accounts. */
   ops: number | null
+  /** Average daily increase in ops across the selected window. */
+  new_ops_per_day: number | null
   /** Total bytes across those accounts. */
   bytes: number | null
 }
@@ -691,6 +693,19 @@ export function variaOverviewSql(source: string, from: Date, to: Date): string {
                         AND ${VARIA_KIND}),
            accounts := ${latest('TRY_CAST(data.accounts AS BIGINT)')},
            ops := ${latest('TRY_CAST(data.ops AS BIGINT)')},
+           new_ops_per_day := CASE
+             WHEN count(*) > 1 AND max(timestamp) > min(timestamp)
+             THEN greatest(
+               (arg_max(TRY_CAST(data.ops AS DOUBLE), timestamp)
+                - arg_min(TRY_CAST(data.ops AS DOUBLE), timestamp))
+               / nullif(
+                   epoch(CAST(max(timestamp) AS TIMESTAMP))
+                   - epoch(CAST(min(timestamp) AS TIMESTAMP)),
+                   0
+                 ) * 86400.0,
+               0
+             )
+           END,
            bytes := ${latest('TRY_CAST(data.bytes AS BIGINT)')}
          ))::VARCHAR
 FROM events
@@ -701,17 +716,15 @@ WHERE source = '${escape(source)}'
 }
 
 /**
- * New ops per account per bucket, as `{ t, s0, s1, … }` columns in the order
- * `accounts` names them.
+ * Cumulative ops per account per bucket, as `{ t, s0, s1, … }` columns in the
+ * order `accounts` names them.
  *
- * Every snapshot reports cumulative counters per account, so each row's value
- * is the difference from that account's previous snapshot; the first snapshot
- * in the window is the baseline and contributes nothing. `per_account` is
- * Variant on disk, so it is cast to JSON before unnesting. Buckets with no new
- * ops are left for the chart to fill with zero, and negative differences are
- * dropped as counter resets rather than plotted as negative bars.
+ * Every snapshot reports running totals per account, so each bucket's value is
+ * the account's latest snapshot in that bucket. `per_account` is Variant on
+ * disk, so it is cast to JSON before unnesting. A bucket with no snapshot for
+ * an account is left absent, which the line chart connects across.
  */
-export function variaNewOpsSql(options: {
+export function variaTotalOpsSql(options: {
   source: string
   accounts: string[]
   bucket: string
@@ -720,10 +733,10 @@ export function variaNewOpsSql(options: {
 }): string {
   const { source, accounts, bucket, from, to } = options
   if (accounts.length === 0) return `SELECT '[]'::VARCHAR`
-  const sums = accounts
+  const values = accounts
     .map(
       (account, i) =>
-        `coalesce(sum(delta) FILTER (WHERE account = '${escape(account)}' AND delta > 0), 0) AS s${i}`,
+        `arg_max(ops, ts) FILTER (WHERE account = '${escape(account)}') AS s${i}`,
     )
     .join(',\n         ')
   const fields = accounts.map((_, i) => `s${i} := s${i}`).join(', ')
@@ -734,11 +747,6 @@ export function variaNewOpsSql(options: {
   FROM (
     ${variaSnapshotRowsSql(source, from, to)}
   ) s, unnest(s.per) AS t(a)
-), deltas AS (
-  SELECT ts,
-         account,
-         ops - lag(ops) OVER (PARTITION BY account ORDER BY ts) AS delta
-  FROM snapshots
 )
 SELECT coalesce(
          to_json(array_agg(struct_pack(t := epoch(b), ${fields}) ORDER BY b)),
@@ -746,15 +754,15 @@ SELECT coalesce(
        )::VARCHAR
 FROM (
   SELECT time_bucket(INTERVAL '${bucket}', CAST(ts AS TIMESTAMP)) AS b,
-         ${sums}
-  FROM deltas
-  WHERE delta IS NOT NULL
+         ${values}
+  FROM snapshots
+  WHERE ops IS NOT NULL
   GROUP BY 1
 )`
 }
 
 /** The accounts that appear in the window's account snapshots, alphabetically:
- *  the roster the ops chart gives one stacked slice each. */
+ *  the roster the ops chart gives one line each. */
 export function variaAccountsSql(source: string, from: Date, to: Date): string {
   return `SELECT coalesce(to_json(array_agg(a ORDER BY a)), '[]'::JSON)::VARCHAR
 FROM (
