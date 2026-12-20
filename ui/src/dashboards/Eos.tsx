@@ -2,7 +2,7 @@ import Accordion from '../components/Accordion'
 import EosStats from '../components/EosStats'
 import TimeSeriesTile from '../components/TimeSeriesTile'
 import { formatNumber, mibParts } from '../lib/format'
-import { eosEnergySql } from '../lib/query'
+import { eosEnergySql, eosTemperatureSql } from '../lib/query'
 import { ENERGY, LOAD, PERCENT, RATE, SHARE, TEMPERATURE } from '../lib/scale'
 
 /** `stats/collect.py`, run by a systemd timer on the server. */
@@ -20,10 +20,6 @@ const DISK = 'data.disk_io.nvme0n1'
 
 /** A gauge: one reading per sample, averaged over the bucket. */
 const gauge = (path: string) => `avg(${path}::DOUBLE)`
-
-/** A gauge read from one source when a tile draws more than one. */
-const gaugeIn = (source: string, path: string) =>
-  `avg(TRY_CAST(${path} AS DOUBLE)) FILTER (WHERE source = '${source}')`
 
 /** Memory in MiB as GB, the absolute behind the percentage: `3.7 GB of 16.4 GB`. */
 const memoryNote = (values: (number | null)[]) => {
@@ -94,13 +90,21 @@ export default function Eos() {
       />
       <TimeSeriesTile
         title="Temperature"
-        where={`\n    AND source IN ('${SOURCE}', '${POWER}')`}
+        query={(from, to, bucket) =>
+          eosTemperatureSql({
+            statsSource: SOURCE,
+            powerSource: POWER,
+            bucket: bucket.sql,
+            from,
+            to,
+          })
+        }
         yLabel="Temperature [°C]"
         yFit={TEMPERATURE}
         series={[
-          { label: 'Board', expr: gaugeIn(SOURCE, 'data.temp.board_c') },
-          { label: 'Battery', expr: gaugeIn(SOURCE, 'data.battery.temp_c') },
-          { label: 'Plug', expr: gaugeIn(POWER, 'data.plug_temp') },
+          { label: 'Board', expr: '' },
+          { label: 'Battery', expr: '' },
+          { label: 'Plug', expr: '' },
         ]}
       />
       <TimeSeriesTile

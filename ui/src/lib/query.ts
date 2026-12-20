@@ -492,9 +492,12 @@ export type EosOverview = {
  * gets asked after the fact. Containers only ride along on every sixth sample
  * (`stats/collect.py`), so their fields are read with `arg_max` rather than
  * restricted to the last row. The smart plug is its own source (`eos-power`),
- * read in the same window by scalar subqueries. `newest` ignores the window,
- * like the other strips, so freshness still tells the truth when the window
- * has been stepped back.
+ * read in the same window. `newest` ignores the window, like the other strips,
+ * so freshness still tells the truth when the window has been stepped back.
+ *
+ * The window's rows are materialised first: reading several fields of the
+ * Variant payload decodes it from Parquet once instead of once per top-level
+ * field, which is most of this query's cost on a month of samples.
  */
 export function eosOverviewSql(
   source: string,
@@ -508,12 +511,20 @@ export function eosOverviewSql(
   const avg = (path: string) => `avg(TRY_CAST(${path} AS DOUBLE))`
   const peak = (path: string) => `max(TRY_CAST(${path} AS DOUBLE))`
   const current = (path: string) => latest(`TRY_CAST(${path} AS DOUBLE)`)
-  const powerWindow = `source = '${escape(powerSource)}'
-      AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
-      AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
-  const powerLatest = (expr: string) =>
-    `(SELECT ${latest(expr)} FROM events WHERE ${powerWindow})`
-  return `SELECT to_json(struct_pack(
+  return `WITH samples AS MATERIALIZED (
+  SELECT timestamp, data
+  FROM events
+  WHERE source = '${escape(source)}'
+    AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+    AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'
+), power AS MATERIALIZED (
+  SELECT timestamp, data
+  FROM events
+  WHERE source = '${escape(powerSource)}'
+    AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+    AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'
+)
+SELECT to_json(struct_pack(
            samples := count(*),
            newest := (SELECT epoch(CAST(max(timestamp) AS TIMESTAMP)) FROM events
                       WHERE source = '${escape(source)}'),
@@ -536,14 +547,60 @@ export function eosOverviewSql(
            containers := ${latest('TRY_CAST(data.containers_total.count AS BIGINT)')},
            containers_cpu_pct := ${current('data.containers_total.cpu_pct')},
            containers_mem_mb := ${current('data.containers_total.mem_mb')},
-           power_w := ${powerLatest('TRY_CAST(data.power AS DOUBLE)')},
-           energy_wh := ${powerLatest('TRY_CAST(data.energy_wh AS DOUBLE)')},
-           relay := ${powerLatest('TRY_CAST(data.relay AS BOOLEAN)')}
+           power_w := (SELECT ${latest('TRY_CAST(data.power AS DOUBLE)')} FROM power),
+           energy_wh := (SELECT ${latest('TRY_CAST(data.energy_wh AS DOUBLE)')} FROM power),
+           relay := (SELECT ${latest('TRY_CAST(data.relay AS BOOLEAN)')} FROM power)
          ))::VARCHAR
-FROM events
-WHERE source = '${escape(source)}'
-  AND timestamp >= TIMESTAMPTZ '${from.toISOString()}'
-  AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
+FROM samples`
+}
+
+/**
+ * Temperatures per bucket: board and battery from `eos-stats`, plug from
+ * `eos-power`, joined on the bucket. Each source is materialised and bucketed
+ * separately, so filtering one source never extracts the other source's
+ * Variant fields from its rows; the full join keeps a bucket only one source
+ * reported.
+ */
+export function eosTemperatureSql(options: {
+  statsSource: string
+  powerSource: string
+  bucket: string
+  from: Date
+  to: Date
+}): string {
+  const { statsSource, powerSource, bucket, from, to } = options
+  const window = `timestamp >= TIMESTAMPTZ '${from.toISOString()}'
+    AND timestamp <  TIMESTAMPTZ '${to.toISOString()}'`
+  return `WITH stats AS MATERIALIZED (
+  SELECT timestamp, data
+  FROM events
+  WHERE source = '${escape(statsSource)}'
+    AND ${window}
+), power AS MATERIALIZED (
+  SELECT timestamp, data
+  FROM events
+  WHERE source = '${escape(powerSource)}'
+    AND ${window}
+), stats_buckets AS (
+  SELECT time_bucket(INTERVAL '${bucket}', CAST(timestamp AS TIMESTAMP)) AS b,
+         avg(TRY_CAST(data.temp.board_c AS DOUBLE)) AS s0,
+         avg(TRY_CAST(data.battery.temp_c AS DOUBLE)) AS s1
+  FROM stats
+  GROUP BY 1
+), power_buckets AS (
+  SELECT time_bucket(INTERVAL '${bucket}', CAST(timestamp AS TIMESTAMP)) AS b,
+         avg(TRY_CAST(data.plug_temp AS DOUBLE)) AS s2
+  FROM power
+  GROUP BY 1
+)
+SELECT coalesce(
+         to_json(array_agg(struct_pack(
+           t := epoch(b), s0 := s0, s1 := s1, s2 := s2
+         ) ORDER BY b)),
+         '[]'::JSON
+       )::VARCHAR
+FROM stats_buckets
+FULL JOIN power_buckets USING (b)`
 }
 
 /**
